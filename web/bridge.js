@@ -98,6 +98,14 @@
       case 'pickFiles': case 'pickPhotos': return { added: 0 };
       case 'clipboardHasLink': return { has: location.hash === '#catch', change: 7 };
       case 'clipboard': return { text: window.__clip || '' };
+      case 'faceID': await new Promise(r => setTimeout(r, 350)); return window.__face ? { ok: false, why: window.__face } : { ok: true };   // tests set __face to 'failed', 'cancelled' …
+      case 'paySuccess': case 'haptic': (window.__feel = window.__feel || []).push(cmd + (a.kind ? ':' + a.kind : '')); return { ok: true };
+      case 'trim': {
+        const v = fake.find(x => x.id === a.id); if (!v || /broken/.test(v.name)) return { error: 'Cutting didn\'t work for this video.' };
+        await new Promise(r => setTimeout(r, 300));
+        fake.push(Object.assign({}, v, { id: v.id + '-cut' + Date.now(), name: v.name + ' (cut)', duration: a.end - a.start, added: Date.now() / 1000, source: '' }));
+        window.__native.event('library', null); return { ok: true };
+      }
       case 'cancelDownload': clearInterval(timers[a.id]); setTimeout(() => window.__native.event('download', { id: a.id, state: 'cancelled' }), 0); return { ok: true };
       case 'download': {                                   // pretend: 5 MB a tick; a link with "fail" in it breaks half way
         let got = 0; const total = 40e6;

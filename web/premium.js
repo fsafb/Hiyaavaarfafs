@@ -1,0 +1,230 @@
+// Pretend Premium. It looks and feels like buying, but no money exists anywhere in it:
+// pick a plan, "Bunny Pay" comes up, the iPhone's real Face ID confirms, and four features unlock for a day or a week.
+// It ends by itself and can be bought again. Also holds the trimming screen, which is one of the four features.
+(function () {
+  const $ = id => document.getElementById(id);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const PLANS = {
+    day:  { name: 'Daily',  price: '0,99 €', per: 'per day',  length: '1 day',  ms: 864e5 },
+    week: { name: 'Weekly', price: '4,99 €', per: 'per week', length: '1 week', ms: 6048e5, save: 'Save 28%' }
+  };
+  const CARDS = [['c1', 'Bunny Card'], ['c2', 'Carrot Card'], ['c3', 'Cloud Card']];
+  const FEATURES = {
+    trim:  { icon: 'cut',   name: 'Trimming videos',         short: 'Trimming',           title: 'Trimming is a Premium feature',               text: 'Cut the start and the end off a video and save the rest as a new clip.' },
+    blur:  { icon: 'img',   name: 'Blurred background',      short: 'Blurred background', title: 'The blurred background is a Premium feature', text: 'A soft copy of the picture fills the black bars around a video.' },
+    speed: { icon: 'speed', name: 'Speed above 2x',          short: 'Speed above 2x',     title: 'Speed above 2x is a Premium feature',         text: 'Watch at 2.5x, 3x or 4x.' },
+    boost: { icon: 'spk',   name: 'Volume boost above 200%', short: 'Boost above 200%',   title: 'Boost above 200% is a Premium feature',       text: 'Turn quiet videos up to 400%.' }
+  };
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  // ---------- what is bought ----------
+  const now = () => Date.now() + (window.__clockShift || 0);              // the tests move the clock forward
+  const get = () => { const p = Store.get('premium', null); return p && typeof p === 'object' ? p : null; };
+  const active = () => { const p = get(); return !!(p && p.until > now()); };
+  const until = p => { const d = new Date(p.until - (window.__clockShift || 0)); return DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function digits() {                                                      // the made-up cards get their last four digits once and keep them
+    let d = Store.get('payCards', null);
+    if (!d || typeof d !== 'object') { d = {}; CARDS.forEach(c => { d[c[0]] = String(Math.floor(Math.random() * 10000)).padStart(4, '0'); }); Store.set('payCards', d); }
+    return d;
+  }
+  const listeners = [];
+  const changed = () => { paintCrown(); listeners.forEach(f => f()); };
+
+  let plan = 'week', card = 'c1', busy = false, mode = 'offer', endTimer = null;
+
+  // Premium runs out by itself. When that is noticed, the features lock and a sheet says so, once.
+  function check() {
+    const p = get(); clearTimeout(endTimer);
+    if (!p) return;
+    const left = p.until - now();
+    if (left > 0) { endTimer = setTimeout(check, Math.min(left + 300, 2e9)); return; }
+    if (Store.get('premiumEndSeen', 0) === p.until) return;
+    if (!$('intro').hidden || busy) { endTimer = setTimeout(check, 700); return; }    // not on top of the intro or a running purchase
+    Store.set('premiumEndSeen', p.until);
+    changed();
+    if (UI.pageOpen('premiumPage')) { mode = 'offer'; draw(); }
+    UI.openSheet('endedSheet');
+  }
+
+  // ---------- the Premium page ----------
+  const feats = ok => '<div class="card">' + Object.keys(FEATURES).map(k => '<div class="feat' + (ok ? ' ok' : '') + '">' + I(ok ? 'check' : FEATURES[k].icon) + '<span class="g">' + FEATURES[k].name + '</span>' + (ok ? '<small>Unlocked</small>' : '') + '</div>').join('') + '</div>';
+  function draw() {
+    const body = $('premBody'), foot = $('premFoot'), p = get(), on = active();
+    if (mode !== 'done') mode = on ? 'active' : 'offer';
+    $('premConf').hidden = mode !== 'done';
+    if (mode === 'offer') {
+      body.innerHTML = '<div class="phero">' + Bunny.king(false) + '</div><div class="ptitle">Hiyaa Premium</div><div class="psub">Unlock the good stuff</div>' +
+        '<div class="sec cr">' + I('crown', 's') + 'What you get</div>' + feats(false);
+      foot.innerHTML = '<div class="plans">' + Object.keys(PLANS).map(k => '<button class="plan' + (k === plan ? ' on' : '') + '" data-k="' + k + '"><span class="ck">' + I('check', 's') + '</span><small>' + PLANS[k].name + '</small><b>' + PLANS[k].price + '</b><i>' + PLANS[k].per + '</i>' + (PLANS[k].save ? '<em class="save">' + PLANS[k].save + '</em>' : '') + '</button>').join('') + '</div>' +
+        '<button class="big" id="premGet">Get Premium<small>' + PLANS[plan].price + ' for ' + PLANS[plan].length + '</small></button><div class="fineprint"><span>One-time payment</span><span>Cancel anytime</span></div>';
+      foot.querySelectorAll('.plan').forEach(b => { b.onclick = () => { plan = b.dataset.k; draw(); }; });
+      $('premGet').onclick = getPremium;
+    } else if (mode === 'active') {
+      const paid = PLANS[p.plan] || PLANS.week, name = (CARDS.find(c => c[0] === p.card) || CARDS[0])[1];
+      body.innerHTML = '<div class="phero">' + Bunny.king(true) + '</div><div class="ptitle">You\'re Premium</div><div class="psub">Until ' + until(p) + '</div><div style="height:14px"></div>' + feats(true) +
+        '<div class="card paid"><span class="cart ' + p.card + '"></span><span class="g">Paid with ' + name + '<small>' + paid.price + ' · one-time payment · pretend, no real money</small></span></div>' +
+        '<button class="btn red endp" id="premEnd">Cancel Premium</button>';
+      foot.innerHTML = '';
+      $('premEnd').onclick = cancel;
+    } else {                                               // just bought
+      body.innerHTML = '<div class="phero done">' + Bunny.king(true) + '</div><div class="ptitle xl">You\'re Premium!</div><div class="psub">Until ' + until(p) + '</div>' +
+        '<div class="try">Tap one to try it</div><div class="unl">' + Object.keys(FEATURES).map(k => '<button class="chip" data-k="' + k + '">' + I('crown', 's') + FEATURES[k].short + I('chev', 's') + '</button>').join('') + '</div>';
+      foot.innerHTML = '<button class="big" id="premYay">Yay</button>';
+      body.querySelectorAll('.chip').forEach(b => { b.onclick = () => tryIt(b.dataset.k); });
+      $('premYay').onclick = close;
+    }
+  }
+  function confetti() {
+    const colors = ['#f4a6c6', '#ffd36b', '#fff1d6'];
+    $('premConf').innerHTML = Array.from({ length: 26 }, (_, i) => '<i style="left:' + (4 + Math.random() * 92).toFixed(1) + '%;background:' + colors[i % 3] + ';--y:' + Math.round(90 + Math.random() * 380) + 'px;--r:' + Math.round(Math.random() * 300 - 150) + 'deg;animation-delay:' + (Math.random() * 0.35).toFixed(2) + 's"></i>').join('');
+  }
+  function open() {
+    if (window.Player && Player.isOpen()) Player.pause();
+    mode = 'offer'; draw(); UI.closeSheets(); UI.openPage('premiumPage');
+  }
+  function close() { UI.closePage('premiumPage'); if (mode === 'done') mode = 'active'; }
+  async function cancel() {
+    if (!await UI.confirm('End Premium now?', 'The four Premium features lock again right away. Nothing is refunded, because nothing was paid.', 'End Premium')) return;
+    Store.set('premium', null); clearTimeout(endTimer);
+    changed(); mode = 'offer'; draw(); UI.toast('Premium ended');
+  }
+
+  // ---------- buying ----------
+  async function getPremium() {
+    if (busy) return; busy = true;
+    UI.appear($('hud'));                                   // it "loads" for a moment, like a store would
+    await wait(1100 + Math.random() * 500);
+    UI.leave($('hud'), 200);
+    paySheet('ready'); UI.openSheet('paySheet');
+    busy = false;
+  }
+  function paySheet(state, why) {
+    const d = digits(), P = PLANS[plan];
+    $('payCards').innerHTML = CARDS.map(c => '<button class="pcard' + (c[0] === card ? ' on' : state === 'confirming' ? ' off' : '') + '" data-c="' + c[0] + '"><span class="ck">' + I('check', 's') + '</span><span class="cart ' + c[0] + '"></span><span class="g">' + c[1] + '<small>•••• ' + d[c[0]] + '</small></span></button>').join('');
+    $('payCards').querySelectorAll('.pcard').forEach(b => { b.onclick = () => { if (busy) return; card = b.dataset.c; paySheet('ready'); }; });
+    $('payWhat').textContent = P.length + ' of Premium'; $('payPrice').textContent = P.price;
+    const slot = $('paySlot'), buy = $('payBuy');
+    const REASONS = { cancelled: 'Cancelled. Nothing was paid.', locked: 'Face ID is locked. Unlock the iPhone with its passcode once, then try again.', none: 'Face ID isn\'t available for Hiyaa. Check Face ID in the iPhone\'s Settings.' };
+    slot.className = 'slot' + (state === 'failed' ? ' bad' : '');
+    slot.innerHTML = I(state === 'failed' ? 'x' : 'lock', 's') + '<span></span>';
+    slot.querySelector('span').textContent = state === 'failed' ? REASONS[why] || 'Face ID didn\'t recognise you. Nothing was paid.' : state === 'confirming' ? 'Keep looking at your iPhone' : 'You\'ll confirm with Face ID';
+    buy.className = 'big row' + (state === 'confirming' ? ' wait' : '');
+    buy.innerHTML = state === 'confirming' ? '<span class="spin"></span>Confirming…' : (state === 'failed' ? 'Try again' : 'Buy') + ' · ' + P.price;
+  }
+  async function buy() {
+    if (busy) return; busy = true;
+    paySheet('confirming');
+    await wait(650);
+    const r = await Native.call('faceID', { reason: 'Confirm your pretend Premium purchase' });
+    if (r && r.ok) {
+      Store.set('premium', { until: now() + PLANS[plan].ms, plan, card, bought: now() });
+      Native.call('paySuccess');                           // the sound (also on silent) and the happy buzz
+      busy = false;
+      UI.closeSheets(); mode = 'done'; draw(); confetti(); UI.openPage('premiumPage');
+      changed(); check();
+    } else {
+      Native.call('haptic', { kind: 'error' });
+      busy = false;
+      paySheet('failed', r && r.why);
+    }
+  }
+  $('payBuy').onclick = buy;
+
+  // ---------- locks ----------
+  // need('speed') is true with Premium; without it, a sheet explains and offers to get it.
+  function need(k) {
+    if (active()) return true;
+    const f = FEATURES[k];
+    $('lockIc').innerHTML = I('crown'); $('lockTitle').textContent = f.title; $('lockText').textContent = f.text;
+    UI.openSheet('lockSheet');
+    return false;
+  }
+  $('lockGet').innerHTML = I('crown') + 'Get Premium'; $('lockGet').onclick = open;
+  $('endedGet').innerHTML = I('crown') + 'Get it again'; $('endedGet').onclick = open;
+  $('endedBunny').innerHTML = Bunny.fallen();
+
+  // After buying: jump straight to one of the unlocked things.
+  function tryIt(k) {
+    const playing = window.Player && Player.isOpen() ? Player.current() : null;
+    const v = playing || Videos.last() || Videos.all()[0];
+    close();
+    if (!v) { UI.openPage('videos'); UI.toast('Add a video first, then try it.'); return; }
+    if (k === 'trim') { trim(v); return; }
+    if (!playing) Player.open([v], 0, { loop: true });
+    setTimeout(() => Player.reveal(k), playing ? 350 : 900);
+  }
+
+  // ---------- the crown on the start page, and the row in Settings ----------
+  function paintCrown() { $('crownBtn').classList.toggle('gold', active()); }
+  $('crownBtn').hidden = false; $('crownBtn').onclick = open;
+  $('premX').innerHTML = I('x'); $('premX').onclick = close;
+  $('payMark').innerHTML = Bunny.glyph() + 'Pay'; $('payX').innerHTML = I('x', 's'); $('payIcon').innerHTML = Bunny.app();
+  function settingsRow(cardEl, line) {
+    const p = get(), on = active();
+    line(cardEl, 'Hiyaa Premium', (on ? 'Active until ' + until(p) : 'Not active') + ' · pretend, no real money', '<span class="val">' + I('chev', 's') + '</span>', open);
+    if (on) line(cardEl, 'Cancel Premium', '', '', async () => { await cancel(); if (window.Browser) Browser.openSettings(); }, 'red');
+  }
+
+  // ---------- trimming: cut the start and the end, save the rest as a new clip ----------
+  const tv = $('trimVideo'), bar = $('trimBar');
+  let clip = null, a = 0, b = 0, dur = 0, grip = null, loop = 0, saving = false, hintTimer = null;
+  const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
+  function paintTrim() {
+    const pc = t => (dur ? t / dur * 100 : 0) + '%';
+    $('trimA').style.left = $('trimSel').style.left = pc(a); $('trimB').style.left = pc(b); $('trimSel').style.width = pc(b - a);
+    $('trimPos').style.left = pc(Math.min(Math.max(tv.currentTime || 0, 0), dur));
+    $('trimFrom').textContent = fmt(a); $('trimTo').textContent = fmt(b); $('trimLen').textContent = 'New clip: ' + fmt(b - a);
+    $('trimPlay').innerHTML = I(tv.paused ? 'play' : 'pause');
+  }
+  function trimTick() {
+    if (!clip) return;
+    if (!tv.paused && tv.currentTime >= b - 0.03) tv.currentTime = a;       // the preview only plays what will be kept
+    paintTrim(); loop = requestAnimationFrame(trimTick);
+  }
+  function trim(v) {
+    if (!need('trim')) return;
+    if (window.Player && Player.isOpen()) Player.pause();
+    UI.closeSheets();
+    clip = v; a = 0; b = 0; dur = 0; saving = false; $('trimSave').textContent = 'Save clip'; $('trimSave').disabled = false;
+    tv.muted = false; tv.src = v.src; tv.load();
+    UI.openPage('trimPage'); paintTrim(); cancelAnimationFrame(loop); loop = requestAnimationFrame(trimTick);
+  }
+  tv.addEventListener('loadedmetadata', () => { dur = isFinite(tv.duration) ? tv.duration : 0; a = 0; b = dur; paintTrim(); });
+  function closeTrim() { clip = null; cancelAnimationFrame(loop); tv.pause(); tv.removeAttribute('src'); tv.load(); UI.closePage('trimPage'); }
+  $('trimX').innerHTML = I('x'); $('trimX').onclick = closeTrim;
+  $('trimPlay').onclick = () => { if (!dur) return; if (tv.paused) { if (tv.currentTime < a || tv.currentTime >= b - 0.05) tv.currentTime = a; tv.play().catch(() => {}); } else tv.pause(); };
+  ['trimA', 'trimB'].forEach(id => {
+    const el = $(id);
+    el.addEventListener('pointerdown', e => { if (!dur || saving) return; grip = id; el.setPointerCapture(e.pointerId); tv.pause(); });
+    el.addEventListener('pointermove', e => {
+      if (grip !== id) return;
+      const r = bar.getBoundingClientRect(), t = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * dur, gap = Math.min(1, dur / 2);   // at least a second stays
+      if (id === 'trimA') { a = Math.min(t, b - gap); tv.currentTime = a; } else { b = Math.max(t, a + gap); tv.currentTime = Math.max(a, b - 0.05); }
+      paintTrim();
+    });
+    const up = () => { if (grip === id) { grip = null; if (id === 'trimB') tv.currentTime = a; } };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+  $('trimSave').onclick = async () => {
+    if (!clip || !dur || saving) return;
+    if (a < 0.05 && b > dur - 0.05) {                      // said right here, not in a toast: that would lie on top of the handles
+      const h = $('trimHint'), usual = 'Drag the two handles. The original video stays as it is.';
+      h.textContent = 'Move a handle first. Nothing would be cut yet.'; h.classList.add('warn');
+      clearTimeout(hintTimer); hintTimer = setTimeout(() => { h.textContent = usual; h.classList.remove('warn'); }, 2600);
+      return;
+    }
+    saving = true; tv.pause(); $('trimSave').disabled = true; $('trimSave').innerHTML = '<span class="spin" style="width:18px;height:18px"></span>Saving…';
+    const r = await Native.call('trim', { id: clip.id, start: a, end: b });
+    saving = false;
+    if (r && r.ok) { closeTrim(); UI.toast('Saved as a new clip'); if (window.Videos) Videos.refresh(); }
+    else { $('trimSave').disabled = false; $('trimSave').textContent = 'Save clip'; UI.toast(r && r.error || 'Cutting didn\'t work for this video.'); }
+  };
+
+  Native.on('active', check);
+  window.Premium = { active, need, open, trim, settingsRow, onChange: f => listeners.push(f), features: FEATURES,
+    _test: { clear: () => { Store.set('premium', null); clearTimeout(endTimer); changed(); },
+      done: () => { mode = 'done'; draw(); confetti(); UI.openPage('premiumPage'); },
+      grant: ms => { Store.set('premium', { until: now() + (ms || PLANS.week.ms), plan, card, bought: now() }); changed(); check(); }, check, get, until, state: () => mode, pay: paySheet, buy, getPremium, card: c => { card = c; }, plan: p => { plan = p; draw(); }, draw, trimState: () => ({ a, b, dur, saving, open: !!clip }) } };
+  paintCrown(); check();
+})();

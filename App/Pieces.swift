@@ -193,28 +193,29 @@ final class PieceJob {
 
             let files = lists.map { $0.file }
             let out = dir.appendingPathComponent("out.mp4")
-            let outcome = Box(Outcome.unreadable)
+            let outcome = Box((Outcome.unreadable, ""))
             let done = DispatchSemaphore(value: 0)
             Task.detached {
                 outcome.value = await PieceJob.combine(files, into: out)
                 done.signal()
             }
             done.wait()
+            let how = outcome.value.1
             var result = out
-            switch outcome.value {
+            switch outcome.value.0 {
             case .done:
                 break
             case .keep where files.count == 1:
                 result = files[0]                            // iOS didn't rewrite it; the joined file itself still plays
             default:
-                throw Fail(reason: files.count == 1 ? sorry : "couldn't join picture and sound")
+                throw Fail(reason: (files.count == 1 ? sorry : "couldn't join picture and sound") + " (" + how + ")")
             }
             if isStopped { throw Fail(reason: "") }
             let rewritten = result == out
             guard let stashed = VideoStore.shared.stash(result, move: true, name: name, ext: "mp4") else { throw Fail(reason: "couldn't save the file") }
             DispatchQueue.main.async {
                 VideoStore.shared.register(stashed, source: self.source)
-                self.report(["id": self.id, "state": "done", "rewritten": rewritten])
+                self.report(["id": self.id, "state": "done", "rewritten": rewritten, "how": how])
             }
         } catch {
             let cancelled = isStopped
@@ -358,8 +359,15 @@ final class PieceJob {
         return out.subdata(in: 0..<moved)
     }
 
+    private static func describe(_ error: Error?) -> String {
+        guard let e = error as NSError? else { return "no reason given" }
+        let under = (e.userInfo[NSUnderlyingErrorKey] as? NSError).map { " / \($0.domain) \($0.code)" } ?? ""
+        return "\(e.localizedDescription) [\(e.domain) \(e.code)\(under)]"
+    }
+
     /// The last step: one normal MP4 out of the picture file and, if there is one, the sound file. Nothing is re-encoded.
-    private static func combine(_ files: [URL], into out: URL) async -> Outcome {
+    /// Two ways are tried: iOS's export, then copying the samples one by one. The text says what happened (for the self-test).
+    private static func combine(_ files: [URL], into out: URL) async -> (Outcome, String) {
         var picked: [(track: AVAssetTrack, range: CMTimeRange)] = []
         for file in files {
             let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -370,18 +378,76 @@ final class PieceJob {
                 picked.append((track, range))
             }
         }
-        guard !picked.isEmpty, let earliest = picked.map({ $0.range.start }).min() else { return .unreadable }
+        guard !picked.isEmpty, let earliest = picked.map({ $0.range.start }).min() else { return (.unreadable, "iOS found no picture or sound in the joined file") }
+        var notes = [picked.map { ($0.track.mediaType == .video ? "picture " : "sound ") + String(format: "%.2f s", $0.range.duration.seconds) }.joined(separator: ", ")]
+
         let whole = AVMutableComposition()
+        var built = true
         for (track, range) in picked {
-            guard let copy = whole.addMutableTrack(withMediaType: track.mediaType, preferredTrackID: kCMPersistentTrackID_Invalid) else { return .keep }
-            do { try copy.insertTimeRange(range, of: track, at: range.start - earliest) } catch { return .keep }     // keeps picture and sound in step
+            guard let copy = whole.addMutableTrack(withMediaType: track.mediaType, preferredTrackID: kCMPersistentTrackID_Invalid) else { built = false; break }
+            do { try copy.insertTimeRange(range, of: track, at: range.start - earliest) } catch { notes.append("insert: " + describe(error)); built = false; break }   // keeps picture and sound in step
             if track.mediaType == .video, let turn = try? await track.load(.preferredTransform) { copy.preferredTransform = turn }
         }
-        guard let export = AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough) else { return .keep }
-        export.outputURL = out
-        export.outputFileType = .mp4
-        export.shouldOptimizeForNetworkUse = true
-        await export.export()
-        return export.status == .completed ? .done : .keep
+        if built, let export = AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough) {
+            export.outputURL = out
+            export.outputFileType = .mp4
+            export.shouldOptimizeForNetworkUse = true
+            await export.export()
+            if export.status == .completed { return (.done, notes[0] + "; export") }
+            notes.append("export: " + describe(export.error))
+        }
+        if let why = await rewrite(picked, from: earliest, into: out) {
+            notes.append("copy: " + why)
+            return (.keep, notes.joined(separator: "; "))
+        }
+        return (.done, notes.joined(separator: "; ") + "; copy")
+    }
+
+    /// The second way: read the compressed samples of each track and write them into a new MP4 exactly as they are.
+    /// Returns nil when it worked, otherwise the reason.
+    private static func rewrite(_ picked: [(track: AVAssetTrack, range: CMTimeRange)], from start: CMTime, into out: URL) async -> String? {
+        do {
+            try? FileManager.default.removeItem(at: out)
+            let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
+            writer.shouldOptimizeForNetworkUse = true
+            var lanes: [(reader: AVAssetReader, output: AVAssetReaderTrackOutput, input: AVAssetWriterInput)] = []
+            for (track, _) in picked {
+                guard let asset = track.asset else { return "a track lost its file" }
+                let reader = try AVAssetReader(asset: asset)
+                let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+                output.alwaysCopiesSampleData = false
+                guard reader.canAdd(output) else { return "the reader refused a track" }
+                reader.add(output)
+                let formats = try await track.load(.formatDescriptions)
+                let input = AVAssetWriterInput(mediaType: track.mediaType, outputSettings: nil, sourceFormatHint: formats.first)
+                input.expectsMediaDataInRealTime = false
+                if track.mediaType == .video, let turn = try? await track.load(.preferredTransform) { input.transform = turn }
+                guard writer.canAdd(input) else { return "the writer refused a track" }
+                writer.add(input)
+                lanes.append((reader, output, input))
+            }
+            for lane in lanes where !lane.reader.startReading() { return "reading: " + describe(lane.reader.error) }
+            guard writer.startWriting() else { return "writing: " + describe(writer.error) }
+            writer.startSession(atSourceTime: start)
+            let all = DispatchGroup()
+            for lane in lanes {
+                all.enter()
+                lane.input.requestMediaDataWhenReady(on: DispatchQueue(label: "hiyaa.rewrite")) {
+                    while lane.input.isReadyForMoreMediaData {
+                        guard let sample = lane.output.copyNextSampleBuffer(), lane.input.append(sample) else {
+                            lane.input.markAsFinished()      // the end of the track, or the writer gave up
+                            all.leave()
+                            return
+                        }
+                    }
+                }
+            }
+            await withCheckedContinuation { (go: CheckedContinuation<Void, Never>) in all.notify(queue: .global()) { go.resume() } }
+            await writer.finishWriting()
+            if writer.status == .completed { return nil }
+            return "writing: " + describe(writer.error ?? lanes.compactMap { $0.reader.error }.first)
+        } catch {
+            return describe(error)
+        }
     }
 }

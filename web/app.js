@@ -92,7 +92,7 @@
       const name = await UI.ask('Rename video', v.name, 'Save');
       if (name && name !== v.name) { await Native.call('rename', { id: v.id, name }); refresh(); }
     });
-    option(list, 'cut', 'Edit', 'Cut the start and the end', () => { UI.closeSheets(); if (window.Premium) Premium.trim(v); });
+    option(list, 'cut', 'Edit', 'Cut the start and the end' + (window.Premium && !Premium.active() ? ' · Premium' : ''), () => { if (window.Premium) Premium.trim(v); });
     option(list, 'folder', 'Move', v.folder ? 'In "' + v.folder + '"' : '', () => moveSheet([v.id]));
     option(list, 'share', 'Share', '', () => { UI.closeSheets(); Native.call('share', { ids: [v.id] }); });
     if (post) option(list, 'link', 'Open post on X', '', () => { UI.closeSheets(); UI.openUrl('https://x.com/i/status/' + post[1]); });
@@ -213,6 +213,21 @@
       document.body.innerHTML = '<pre style="padding:70px 16px;white-space:pre-wrap;font:600 12px/1.45 ui-monospace,monospace;color:#fff;background:#120d10;min-height:100vh;margin:0">' + lines.join('\n').replace(/</g, '&lt;') + '</pre>';
       return;
     }
+    if (h === 'ui') return;                                // the finger tests start from the plain start page
+    if (h.startsWith('p-')) {                              // pretend Premium screens
+      const P = Premium._test;
+      if (h !== 'p-active' && h !== 'p-done' && h !== 'p-trim') P.clear();
+      if (h === 'p-offer') Premium.open();
+      else if (h === 'p-pay') { Premium.open(); await P.getPremium(); }
+      else if (h === 'p-fail') { Premium.open(); window.__face = 'failed'; await P.getPremium(); await wait(900); await P.buy(); }   // in the simulator Face ID is not set up, so this shows what happens then
+      else if (h === 'p-done') { P.grant(); P.done(); }
+      else if (h === 'p-active') { P.grant(); Premium.open(); }
+      else if (h === 'p-lock') { UI.openPage('videos'); Premium.need('trim'); }
+      else if (h === 'p-ended') { P.grant(300); await wait(1500); }
+      else if (h === 'p-trim') { P.grant(); UI.openPage('videos'); Premium.trim(sorted()[0]); await wait(1500); }
+      else if (h === 'p-speed') { Player.open([sorted()[0]], 0, { loop: true }); await wait(1500); Player.reveal('speed'); }
+      await wait(900); return;
+    }
     if (h.startsWith('b-')) {                              // browser screens
       const site = window.__site || 'https://example.com/';
       if (h === 'b-web' || h === 'b-menu' || h === 'b-small') { await Native.call('go', { text: site }); await wait(Native.isNative ? 4000 : 200); }
@@ -246,7 +261,7 @@
       else if (h === 'player-boost') T.openBoost();
       else if (h === 'player-checkpoints') { await T.seek(1); T.checkpoint(); await T.seek(3); T.checkpoint(); T.show(true); }
       else if (h === 'player-clean') T.setClean(true);
-      else if (h === 'player-blur') T.set({ blur: 'on', fit: 'fit', rot: '0' });
+      else if (h === 'player-blur') { Premium._test.grant(); T.set({ blur: 'on', fit: 'fit', rot: '0' }); }
       else if (h === 'player-lock') T.setLocked(true);
       else if (h === 'queue') T.openQueue();
       else if (h === 'settings') T.openSettings();
@@ -274,6 +289,17 @@
         const lvl = await T.level(); ok('boost hears the video sound', lvl > 4, 'level ' + lvl + ' of 255');
         Player.close();
       }
+      if (long) {                                          // cutting a video shorter (the Premium feature), on the real iPhone side
+        const cut = await Native.call('trim', { id: long.id, start: 1, end: 3 });
+        const made = cut && cut.ok ? await (async () => { for (let i = 0; i < 20; i++) { const v = (await Native.call('list')).find(x => x.id === cut.id); if (v && v.duration > 0) return v; await new Promise(r => setTimeout(r, 400)); } return null; })() : null;
+        ok('cutting saves a new, shorter clip', !!made && Math.abs(made.duration - 2) < 0.3 && made.name === long.name + ' (cut)' && !!made.thumb, made ? made.name + ', ' + made.duration.toFixed(2) + ' s of ' + long.duration + ' s' : JSON.stringify(cut));
+        ok('the original is still there', (await Native.call('list')).some(x => x.id === long.id && x.duration === long.duration));
+        if (made) { await Native.call('trash', { ids: [made.id] }); await Native.call('purge', { ids: [made.id] }); }   // the later screens expect the two sample clips
+      }
+      const face = await Native.call('faceID', { reason: 'Self-test' });
+      ok('Face ID answers', face && typeof face.ok === 'boolean', JSON.stringify(face));
+      const buzz = await Native.call('haptic', { kind: 'error' }), sound = await Native.call('paySuccess');
+      ok('buzz and pay sound are accepted', buzz && buzz.ok && sound && sound.ok);
       const st = await Native.call('storage'); ok('storage numbers', st && st.used > 0 && st.free > 0, JSON.stringify(st));
       const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.src = a && a[0] ? a[0].src : '';
       const played = await new Promise(r => { v.onplaying = () => r(true); v.onerror = () => r(false); setTimeout(() => r(false), 6000); v.play().catch(() => {}); });

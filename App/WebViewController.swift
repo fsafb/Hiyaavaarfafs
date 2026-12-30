@@ -225,6 +225,29 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             browser.downloadContext(referer: args["referer"] as? String ?? "") { [weak self] headers, cookies in
                 PieceJob.info(url, headers: headers, cookies: cookies) { self?.reply(id, $0) }
             }
+        case "faceID":                                       // pretend Premium: the real scan, nothing of ours on top
+            Premium.shared.faceID(reason: args["reason"] as? String ?? "Confirm") { [weak self] in self?.reply(id, $0) }
+        case "paySuccess":
+            Premium.shared.celebrate()
+            reply(id, ["ok": true])
+        case "haptic":
+            Premium.shared.buzz(args["kind"] as? String ?? "error")
+            reply(id, ["ok": true])
+        case "trim":                                         // a new, shorter clip; the original stays
+            guard let from = args["start"] as? Double, let to = args["end"] as? Double, to - from >= 0.5,
+                  let entry = store.entry(args["id"] as? String ?? "") else {
+                reply(id, ["error": "That video can't be cut."])
+                break
+            }
+            Premium.cut(entry.url, from: from, to: to) { [weak self] file in
+                guard let file = file, let stashed = store.stash(file, move: true, name: entry.name + " (cut)", ext: "mp4") else {
+                    self?.reply(id, ["error": "Cutting didn't work for this video."])
+                    return
+                }
+                store.register(stashed)
+                if let folder = entry.folder { store.move([stashed.id], to: folder) }
+                self?.reply(id, ["ok": true, "id": stashed.id])
+            }
         case "cancelDownload":
             Downloads.shared.cancel(args["id"] as? String ?? "")
             reply(id, ["ok": true])

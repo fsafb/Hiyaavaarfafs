@@ -63,8 +63,8 @@ window.SelfTestWeb = async function (SITE) {
 
     // ---- finding videos that come in pieces ----
     await Native.call('go', { text: SITE + 'stream.html' }); await loaded('Stream page');
-    s = await until(async () => { const x = await state(); return x.videos && x.videos.length ? x : null; }, 15000);
-    ok('a video in pieces is found on its page', !!s && /ts\/master\.m3u8$/.test(s.videos[0].src), s ? J(s.videos.map(v => v.src)) : 'nothing found');
+    s = await until(async () => { const x = await state(); return x.videos && x.videos.length ? x : null; }, 15000); await wait(3000); s = s && await state();
+    ok('a video in pieces is found on its page, once', !!s && s.videos.length === 1 && /ts\/master\.m3u8$/.test(s.videos[0].src), s ? J(s.videos.map(v => v.src)) : 'nothing found');
     await Native.call('go', { text: SITE + 'hidden.html' }); await loaded('Hidden player page');
     s = await until(async () => { const x = await state(); return x.videos && x.videos.length ? x : null; }, 15000); await wait(2500); s = s && await state();
     ok('a player that hides its address is still caught, once', !!s && s.videos.length === 1 && /cmaf\/master\.m3u8$/.test(s.videos[0].src), s ? J(s.videos.map(v => v.src)) : 'nothing found');
@@ -96,7 +96,7 @@ window.SelfTestWeb = async function (SITE) {
         tracks = v.audioTracks ? String(v.audioTracks.length) : '?'; v.removeAttribute('src'); v.load();
       }
       ok(label, d.state === 'done' && !!got && Math.abs(got.duration - want.d) < 0.35 && got.width === 320 && !!got.thumb && (tracks === '1' || tracks === '?'),
-        d.state + (d.reason ? ' (' + d.reason + ')' : '') + (got ? ': ' + got.duration.toFixed(2) + ' s, ' + got.width + 'x' + got.height + ', ' + got.size + ' bytes, picture ' + (got.thumb ? 'yes' : 'no') + ', sound tracks ' + tracks + ', ' + (d.rewritten ? 'normal MP4' : d.rewritten === false ? 'kept as joined pieces' : 'one file') : ': not in the list'));
+        d.state + (d.reason ? ' (' + d.reason + ')' : '') + (got ? ': ' + got.duration.toFixed(2) + ' s, ' + got.width + 'x' + got.height + ', ' + got.size + ' bytes, picture ' + (got.thumb ? 'yes' : 'no') + ', sound tracks ' + tracks + ', ' + (d.rewritten ? 'normal MP4' : d.rewritten === false ? 'kept as joined pieces' : 'one file') : ': not in the list') + (d.how ? ' [' + d.how + ']' : ''));
     };
     await save('saves a video file from a website', { url: SITE + 'clip.mp4' }, { d: 3 });
     await save('saves a video in pieces (TS)', { url: SITE + 'ts/hi/index.m3u8', pieces: true }, { d: 6 });

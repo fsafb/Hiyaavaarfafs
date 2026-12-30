@@ -249,7 +249,7 @@
     sw(c, 'Block jumps into other apps', 'appjumps', 'on');
     sw(c, 'Stop autoplay on websites', 'autoplay', 'off', 'For tabs you open from now on');
     c = sec('Browsing');
-    const eng = line(c, 'Search engine', '', '<div class="seg" id="engSeg"><button data-v="google">Google</button><button data-v="duckduckgo">Duck</button><button data-v="bing">Bing</button></div>');
+    const eng = line(c, 'Search engine', '', '<div class="seg" id="engSeg"><button data-v="google">Google</button><button data-v="duckduckgo">Duck</button><button data-v="yandex">Yandex</button></div>');
     const paintEng = () => eng.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === Store.get('engine', 'google')));
     eng.querySelectorAll('button').forEach(b => { b.onclick = () => { Store.set('engine', b.dataset.v); paintEng(); }; }); paintEng();
     sw(c, 'Bring tabs back after a restart', 'restore', 'on');

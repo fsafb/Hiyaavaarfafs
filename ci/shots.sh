@@ -69,6 +69,9 @@ shot selftest-web 480 -uitest -site "$SITE"     # compiling the big blocking lis
 for s in b-tabs b-settings b-history; do
   shot "$s" 60 -uitest -site "${SITE}tapped.html"
 done
+for s in p-offer p-pay p-fail p-done p-active p-lock p-ended p-trim p-speed; do     # the pretend Premium
+  shot "$s" 60 -uitest
+done
 
 DATA=$(xcrun simctl get_app_container "$UDID" $ID data)
 cp "$DATA/Library/Caches/selftest.txt" "$OUT/selftest.txt" 2>/dev/null || echo "FAIL the self-test wrote no result" > "$OUT/selftest.txt"

@@ -112,9 +112,30 @@ var HlsCore = (function () {
     return b;
   }
 
+  // The converter numbers the picture parts and the sound parts separately (0, 0, 1, 1 …). iOS stops reading at the first
+  // number that isn't higher than the one before, so every part gets the next number of one count, starting at 1.
+  // It also gets the mark "positions inside count from the start of this part", which is how they are already meant.
+  function renumber(b, count) {
+    for (var p = 0; p + 8 <= b.length;) {
+      var size = (b[p] << 24 | b[p + 1] << 16 | b[p + 2] << 8 | b[p + 3]) >>> 0;
+      if (size < 8 || p + size > b.length) break;
+      if (b[p + 4] === 0x6D && b[p + 5] === 0x6F && b[p + 6] === 0x6F && b[p + 7] === 0x66) {              // "moof"
+        for (var q = p + 8; q + 8 <= p + size;) {
+          var n = (b[q] << 24 | b[q + 1] << 16 | b[q + 2] << 8 | b[q + 3]) >>> 0, type = String.fromCharCode(b[q + 4], b[q + 5], b[q + 6], b[q + 7]);
+          if (n < 8) break;
+          if (type === 'mfhd') { count++; b[q + 12] = count >>> 24; b[q + 13] = count >>> 16 & 255; b[q + 14] = count >>> 8 & 255; b[q + 15] = count & 255; }
+          else if (type === 'traf' && String.fromCharCode(b[q + 12], b[q + 13], b[q + 14], b[q + 15]) === 'tfhd' && !(b[q + 19] & 1)) b[q + 17] |= 2;
+          q += n;
+        }
+      }
+      p += size;
+    }
+    return count;
+  }
+
   // One per quality (and one more for a separate sound track). feed() takes a piece and returns the MP4 bytes to append.
   function Muxer() {
-    var kind = '', t = null, out = [], wroteInit = false, end = 0;
+    var kind = '', t = null, out = [], wroteInit = false, end = 0, parts = 0;
     function fresh(base) {
       t = new muxjs.mp4.Transmuxer({ baseMediaDecodeTime: base });
       t.on('data', function (seg) {
@@ -133,9 +154,10 @@ var HlsCore = (function () {
       if (!t) fresh(0); else if (jump) fresh(end);
       t.push(bytes); t.flush();
       var made = join(out); out = [];
+      parts = renumber(made, parts);
       return made;
     };
   }
 
-  return { look: look, plan: plan, Muxer: Muxer, _test: { attrs: attrs, kindOf: kindOf, fixInit: fixInit } };
+  return { look: look, plan: plan, Muxer: Muxer, _test: { attrs: attrs, kindOf: kindOf, fixInit: fixInit, renumber: renumber } };
 })();

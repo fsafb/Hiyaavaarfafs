@@ -23,6 +23,12 @@ const wrap=(inner,tf='translate(100 104) scale(.8) translate(-100 -92)')=>`<g tr
 const wink=t=>eye(80,t)+`<path d="M111 115q9-11 18 0" fill="none" stroke="${t.face}" stroke-width="5" stroke-linecap="round"/>`+mouth(100,t)+blush(100,37,t);
 const sleepFace=t=>`<path d="M71 113q9 7 18 0M111 113q9 7 18 0" fill="none" stroke="${t.face}" stroke-width="5" stroke-linecap="round"/>${mouth(100,t)}${blush(100,37,t)}`;
 const zz=`<text x="150" y="58" font-size="24" font-weight="800" fill="#f9c9dc">z</text><text x="168" y="40" font-size="17" font-weight="800" fill="#f9c9dc">z</text>`;
-window.Bunny={sleeping:()=>`<svg viewBox="0 0 200 200">${wrap(shadow(T.dark)+ears(T.dark)+body(T.dark)+sleepFace(T.dark)+zz)}</svg>`,
+const crown=`<g><path d="M81 65L78 43 91 54 100 36 109 54 122 43 119 65Z" fill="#ffd36b" stroke="#c98f1f" stroke-width="2.5" stroke-linejoin="round"/><circle cx="100" cy="36" r="4" fill="#ff7fb0"/><circle cx="78" cy="43" r="3.2" fill="#fff1d6"/><circle cx="122" cy="43" r="3.2" fill="#fff1d6"/></g>`;
+window.Bunny={
+ king:w=>`<svg viewBox="0 0 200 200">${wrap(shadow(T.dark)+ears(T.dark)+body(T.dark)+(w?wink(T.dark):face(T.dark))+crown)}</svg>`,
+ fallen:()=>`<svg viewBox="0 0 200 200">${wrap(shadow(T.dark)+ears(T.dark)+body(T.dark)+eye(80,T.dark)+eye(120,T.dark)+`<path d="M92 128h16" stroke="${T.dark.face}" stroke-width="4" stroke-linecap="round"/>`+blush(100,37,T.dark)+`<g transform="translate(150 150) rotate(28) scale(.7) translate(-100 -50)">${crown}</g>`)}</svg>`,
+ app:()=>`<svg viewBox="0 0 200 200">${wrap(ears(T.pink)+body(T.pink)+wink(T.pink),'translate(100 118) scale(.92) translate(-100 -92)')}</svg>`,
+ glyph:()=>`<svg viewBox="0 0 24 24" width="27" height="27" fill="#fff"><ellipse cx="8.2" cy="6.4" rx="2.6" ry="5.4" transform="rotate(-10 8.2 6.4)"/><ellipse cx="15.8" cy="6.4" rx="2.6" ry="5.4" transform="rotate(10 15.8 6.4)"/><rect x="4" y="9.6" width="16" height="12.4" rx="5.4"/></svg>`,
+ sleeping:()=>`<svg viewBox="0 0 200 200">${wrap(shadow(T.dark)+ears(T.dark)+body(T.dark)+sleepFace(T.dark)+zz)}</svg>`,
  winking:()=>`<svg viewBox="0 0 200 200">${wrap(shadow(T.dark)+ears(T.dark)+body(T.dark)+wink(T.dark))}</svg>`};
 })();

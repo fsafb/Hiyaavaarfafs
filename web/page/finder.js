@@ -13,6 +13,7 @@
     var s = v.currentSrc || v.src || '';
     if (!s) { var c = v.querySelector('source[src]'); if (c) s = c.src; }
     post(s, v);
+    if (/\.m3u8(\?|#|$)/i.test(s) && !lists[s]) { lists[s] = 1; queue.unshift(s); next(); }   // read it too, so its parts are known and not offered as videos
   }
   function scan() { timer = null; var list = document.querySelectorAll('video'); for (var i = 0; i < list.length; i++) report(list[i]); }
   function soon() { if (!timer) timer = setTimeout(scan, 800); }
@@ -33,7 +34,10 @@
         t.split(/\r?\n/).forEach(function (line) {
           line = line.trim();
           var m = /URI="([^"]+)"/.exec(line), link = line.charAt(0) === '#' ? (m && m[1]) : line;
-          if (link) try { parts[new URL(link, u).href] = 1; } catch (e) {}
+          if (link) try {
+            var part = new URL(link, u).href; parts[part] = 1;
+            if (seen[part]) webkit.messageHandlers.hiyaaPage.postMessage({ drop: part });      // was offered before its list of qualities turned up
+          } catch (e) {}
         });
         post(u, null);
       } else if (!parts[u]) post(u, null);

@@ -103,6 +103,12 @@ final class VideoStore: @unchecked Sendable {
         }
     }
 
+    /// Where a video's file is, with its name and folder. Nil for videos in the trash.
+    func entry(_ id: String) -> (url: URL, name: String, folder: String?)? {
+        guard let v = items.first(where: { $0.id == id && $0.trashedAt == nil }) else { return nil }
+        return (videosDir.appendingPathComponent(v.file), v.name, v.folder)
+    }
+
     func rename(_ id: String, to name: String) {
         guard let i = items.firstIndex(where: { $0.id == id }), !name.isEmpty else { return }
         items[i].name = name

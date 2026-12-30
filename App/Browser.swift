@@ -271,7 +271,10 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         container.addSubview(wv)
         t.webView = wv
         t.watch = [
-            wv.observe(\.title) { [weak self, weak t] wv, _ in if let title = wv.title, !title.isEmpty { t?.title = title }; self?.announce() },
+            wv.observe(\.title) { [weak self, weak t] wv, _ in
+                if let title = wv.title, !title.isEmpty { t?.title = title; self?.nameInHistory(wv.url, title) }
+                self?.announce()
+            },
             wv.observe(\.url) { [weak self, weak t] wv, _ in if let url = wv.url, url.scheme != "about" { t?.url = url }; self?.announce() },
             wv.observe(\.isLoading) { [weak self] _, _ in self?.announce() },
             wv.observe(\.estimatedProgress) { [weak self] _, _ in self?.announce() },
@@ -372,6 +375,13 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         disk.async { if let data = try? JSONSerialization.data(withJSONObject: all) { try? data.write(to: file, options: .atomic) } }
     }
 
+    /// Some pages only get their title after they count as loaded; the history entry made by then takes it over.
+    private func nameInHistory(_ url: URL?, _ title: String) {
+        guard let first = history.first, first["url"] as? String == url?.absoluteString, first["title"] as? String != title else { return }
+        history[0]["title"] = title
+        saveHistory()
+    }
+
     private func saveHistory() {
         let list = history, file = historyFile
         disk.async { if let data = try? JSONSerialization.data(withJSONObject: list) { try? data.write(to: file, options: .atomic) } }
@@ -386,7 +396,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         if t.lowercased().hasPrefix("http://") || t.lowercased().hasPrefix("https://") { return URL(string: t) }
         let looksLikeAddress = !t.contains(" ") && (t.contains(".") || t.hasPrefix("localhost")) && !t.hasSuffix(".")
         if looksLikeAddress, let url = URL(string: (t.hasPrefix("localhost") ? "http://" : "https://") + t), url.host != nil { return url }
-        let engines = ["google": "https://www.google.com/search?q=", "duckduckgo": "https://duckduckgo.com/?q=", "bing": "https://www.bing.com/search?q="]
+        let engines = ["google": "https://www.google.com/search?q=", "duckduckgo": "https://duckduckgo.com/?q=", "yandex": "https://yandex.com/search/?text="]
         let q = t.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))) ?? ""
         return URL(string: (engines[setting("engine", "google")] ?? engines["google"]!) + q)
     }
@@ -602,7 +612,13 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
 
     // Videos the page reports through the small finder script.
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let t = tab(for: message.webView), let body = message.body as? [String: Any], let src = body["src"] as? String, src.hasPrefix("http") else { return }
+        guard let t = tab(for: message.webView), let body = message.body as? [String: Any] else { return }
+        if let part = body["drop"] as? String {              // that address turned out to be one quality of a video already in the list
+            t.videos.removeAll { $0["src"] as? String == part }
+            announce()
+            return
+        }
+        guard let src = body["src"] as? String, src.hasPrefix("http") else { return }
         let entry: [String: Any] = ["src": src, "w": body["w"] as? Int ?? 0, "h": body["h"] as? Int ?? 0, "d": body["d"] as? Double ?? 0,
                                     "page": body["page"] as? String ?? "", "title": body["title"] as? String ?? ""]
         if let i = t.videos.firstIndex(where: { $0["src"] as? String == src }) {

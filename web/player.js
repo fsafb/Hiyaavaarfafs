@@ -19,9 +19,12 @@
   let zoom = 1, panX = 0, panY = 0, blurOn = load('blur', 'off') === 'on', frame = 0;
   const blur = $('backdrop'), bctx = blur.getContext('2d');
   const cur = () => queue[qi];
+  // Three things here belong to Premium: boost above 200%, speed above 2x and the blurred background.
+  const premium = () => !window.Premium || Premium.active();
+  const loud = () => Math.min(boost, premium() ? 4 : 2), blurry = () => blurOn && premium();
 
   // ---------- icons that never change ----------
-  $('pClose').innerHTML = I('x'); $('pShare').innerHTML = I('share'); $('queueBtn').innerHTML = I('queue');
+  $('pClose').innerHTML = I('x'); $('pShare').innerHTML = I('share'); $('pCut').innerHTML = I('cut'); $('boostCrown').innerHTML = I('crown', 's'); $('blurCrown').innerHTML = I('crown', 's'); $('queueBtn').innerHTML = I('queue');
   $('moreBtn').innerHTML = I('more'); $('thumb').innerHTML = I('heart'); $('unlock').innerHTML = I('lock', 's') + 'Hold to unlock';
   const menuIcons = { lock: 'lock', speed: 'speed', clean: 'eye', settings: 'gear' };
   pmenu.querySelectorAll('.li').forEach(b => { const ic = menuIcons[b.dataset.a]; if (ic) b.insertAdjacentHTML('beforeend', I(ic)); });
@@ -42,7 +45,7 @@
     s.left = (W - bw) / 2 + 'px'; s.top = (H - bh) / 2 + 'px'; s.width = bw + 'px'; s.height = bh + 'px';
     s.transform = ((zoom > 1 ? 'translate(' + panX + 'px,' + panY + 'px) ' : '') + (a ? 'rotate(' + a + 'deg) ' : '') + (zoom > 1 ? 'scale(' + zoom + ')' : '')).trim() || 'none';
     s.objectFit = objFit(bw, bh);
-    blur.style.display = blurOn && s.objectFit === 'contain' ? 'block' : 'none';
+    blur.style.display = blurry() && s.objectFit === 'contain' ? 'block' : 'none';
     $('rotBtn').textContent = rot === 'auto' ? 'Auto' : rot + '°';
   }
   addEventListener('resize', layout);
@@ -66,10 +69,12 @@
     applyBoost();
   }
   function applyBoost() {
-    if (gain) gain.gain.value = video.muted ? 0 : boost;
-    else video.volume = clamp(boost, 0, 1);                 // no boost engine: plain volume up to 100%
-    $('boostRange').value = Math.round(boost * 100); $('boostVal').textContent = Math.round(boost * 100) + '%';
-    $('volBtn').innerHTML = I(video.muted || boost === 0 ? 'mute' : 'spk'); $('muteBtn').innerHTML = I(video.muted ? 'mute' : 'spk');
+    const b = loud();
+    if (gain) gain.gain.value = video.muted ? 0 : b;
+    else video.volume = clamp(b, 0, 1);                     // no boost engine: plain volume up to 100%
+    $('boostRange').value = Math.round(b * 100); $('boostVal').textContent = Math.round(b * 100) + '%';
+    $('boostCrown').hidden = premium();                     // the crown at the end of the slider: more is there with Premium
+    $('volBtn').innerHTML = I(video.muted || b === 0 ? 'mute' : 'spk'); $('muteBtn').innerHTML = I(video.muted ? 'mute' : 'spk');
   }
   function applyMix() {
     try { if (navigator.audioSession) navigator.audioSession.type = mixOn ? 'ambient' : 'auto'; } catch (e) {}
@@ -264,13 +269,21 @@
   function setClean(on) { clean = on; $('player').classList.toggle('clean', on); if (on) { show(false); ptoast('Clean view. Tap to leave.'); } else show(true); }
 
   // ---------- buttons ----------
-  const SPEEDS = [1, 1.25, 1.5, 2, 0.5, 0.75], ROTS = ['auto', '90', '180', '270', '0'];
+  const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4], ROTS = ['auto', '90', '180', '270', '0'];
   $('pClose').onclick = () => close();
   $('pShare').onclick = () => { const it = cur(); if (it) Native.call('share', { ids: [it.id] }); };
+  $('pCut').onclick = () => { const it = cur(); if (it && window.Premium) Premium.trim(it); };
+  $('boostCrown').onclick = () => Premium.need('boost');
   $('bigPlay').onclick = () => { setupAudio(); video.paused ? video.play().catch(() => {}) : video.pause(); show(true); };
   $('volBtn').onclick = () => { setupAudio(); pmenu.hidden = true; $('moreBtn').classList.remove('on'); boostRow.hidden = !boostRow.hidden; $('volBtn').classList.toggle('on', !boostRow.hidden); show(true); };
   $('muteBtn').onclick = () => { video.muted = !video.muted; save('muted', video.muted); show(true); };
-  $('boostRange').oninput = e => { boost = e.target.value / 100; save('boost', boost); if (video.muted && boost > 0) video.muted = false; applyBoost(); show(true); };
+  let wantedMore = false;
+  $('boostRange').oninput = e => {
+    boost = e.target.value / 100;
+    if (!premium() && boost > 2) { boost = 2; wantedMore = true; }          // the slider stops at 200% without Premium
+    save('boost', boost); if (video.muted && boost > 0) video.muted = false; applyBoost(); show(true);
+  };
+  $('boostRange').onchange = () => { if (wantedMore) { wantedMore = false; Premium.need('boost'); } };   // on letting go: say why it stopped
   $('rotBtn').onclick = () => { rot = ROTS[(ROTS.indexOf(rot) + 1) % ROTS.length]; save('rot', rot); layout(); show(true); };
   $('cpBtn').onclick = () => { checkpoint(); show(true); };
   $('queueBtn').onclick = () => {
@@ -284,10 +297,17 @@
     const a = b.dataset.a;
     if (a === 'lock') setLocked(true);
     else if (a === 'clean') setClean(true);
-    else if (a === 'speed') { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; video.playbackRate = speed; $('speedVal').textContent = speed === 1 ? 'Normal' : speed + 'x'; show(true); }
+    else if (a === 'speed') { show(false); speedSheet(); }
     else if (a === 'mix') { mixOn = !mixOn; save('mix', mixOn); applyMix(); show(true); }
     else if (a === 'settings') { show(false); renderSettings(); UI.openSheet('setSheet'); }
   });
+  function setSpeed(v) { speed = v; video.playbackRate = v; $('speedVal').textContent = v === 1 ? 'Normal' : v + 'x'; }
+  function speedSheet() {
+    $('speedList').innerHTML = SPEEDS.map(v => '<button class="opt' + (v === speed ? ' on' : '') + '"><span class="g">' + (v === 1 ? 'Normal' : v + 'x') + '</span>' +
+      (v === speed ? I('check', 's') : v > 2 && !premium() ? '<span class="crn">' + I('crown', 's') + '</span>' : '') + '</button>').join('');
+    $('speedList').querySelectorAll('.opt').forEach((b, i) => { b.onclick = () => { if (SPEEDS[i] > 2 && !Premium.need('speed')) return; UI.closeSheets(); setSpeed(SPEEDS[i]); ptoast(SPEEDS[i] === 1 ? 'Normal speed' : SPEEDS[i] + 'x'); }; });
+    UI.openSheet('speedSheet');
+  }
   function seg(id, val, set) {
     const el = $(id);
     el.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === String(val())); b.onclick = () => { set(b.dataset.v); seg(id, val, set); }; });
@@ -295,7 +315,8 @@
   function renderSettings() {
     seg('fitSeg', () => fit, v => { fit = v; save('fit', v); layout(); });
     seg('startSeg', () => startSound, v => { startSound = v; save('startsound', v); });
-    seg('blurSeg', () => blurOn ? 'on' : 'off', v => { blurOn = v === 'on'; save('blur', v); layout(); });
+    seg('blurSeg', () => blurry() ? 'on' : 'off', v => { if (v === 'on' && !Premium.need('blur')) return; blurOn = v === 'on'; save('blur', v); layout(); });
+    $('blurCrown').hidden = premium();
   }
 
   // ---------- open and close ----------
@@ -303,7 +324,7 @@
     queue = items.map(it => ({ id: it.id, name: it.name, src: it.src, cp: [] }));
     if (!queue.length) return;
     loopOne = !!(opts && opts.loop);
-    isOpen = true; locked = false; clean = false; speed = 1; fingers.clear(); pinch = null; scrub = null; dragging = false; $('scrub').hidden = true; $('speedVal').textContent = 'Normal';
+    isOpen = true; locked = false; clean = false; speed = 1; video.playbackRate = 1; fingers.clear(); pinch = null; scrub = null; dragging = false; $('scrub').hidden = true; $('speedVal').textContent = 'Normal';
     $('player').classList.remove('clean'); $('unlock').hidden = true;
     UI.showView('player');
     Native.call('bars', { hidden: true });
@@ -326,5 +347,14 @@
     const an = ctx.createAnalyser(), data = new Uint8Array(an.fftSize); gain.connect(an);
     return new Promise(r => setTimeout(() => { an.getByteTimeDomainData(data); gain.disconnect(an); r(Math.max(...data) - Math.min(...data)); }, 700));
   }
-  window.Player = { open, close, _test: { set: o => { if (o.rot) rot = o.rot; if (o.fit) fit = o.fit; if (o.blur) blurOn = o.blur === 'on'; layout(); }, zoom: () => [zoom, panX, panY], level, audio: () => ctx ? ctx.state : 'none', pin: () => { pinned = true; }, show, setClean, setLocked, checkpoint, openMenu: () => $('moreBtn').onclick(), openBoost: () => $('volBtn').onclick(), openQueue: () => $('queueBtn').onclick(), openSettings: () => { renderSettings(); UI.openSheet('setSheet'); }, seek: t => new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = t; }) } };
+  // Premium was bought, cancelled or ran out: what it unlocks follows at once.
+  if (window.Premium) Premium.onChange(() => { if (speed > 2 && !premium()) setSpeed(2); applyBoost(); layout(); });
+  // Opens one of the Premium things in the running player (used right after buying).
+  function reveal(k) {
+    if (!isOpen) return;
+    if (k === 'speed') speedSheet();
+    else if (k === 'boost') { pinned = true; show(true); if (boostRow.hidden) $('volBtn').onclick(); setTimeout(() => { pinned = false; show(true); }, 50); }
+    else if (k === 'blur') { blurOn = true; save('blur', 'on'); layout(); ptoast('Blurred background is on'); }
+  }
+  window.Player = { open, close, reveal, isOpen: () => isOpen, pause: () => video.pause(), current: () => cur(), _test: { set: o => { if (o.rot) rot = o.rot; if (o.fit) fit = o.fit; if (o.blur) blurOn = o.blur === 'on'; layout(); }, zoom: () => [zoom, panX, panY], level, audio: () => ctx ? ctx.state : 'none', pin: () => { pinned = true; }, show, setClean, setLocked, checkpoint, openMenu: () => $('moreBtn').onclick(), openBoost: () => $('volBtn').onclick(), openQueue: () => $('queueBtn').onclick(), openSettings: () => { renderSettings(); UI.openSheet('setSheet'); }, seek: t => new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = t; }) } };
 })();
