@@ -366,9 +366,9 @@ final class PieceJob {
     }
 
     /// The last step: one normal MP4 out of the picture file and, if there is one, the sound file. Nothing is re-encoded.
-    /// Two ways are tried: iOS's export, then copying the samples one by one. The text says what happened (for the self-test).
+    /// The text says what happened, with iOS's error numbers if it failed.
     private static func combine(_ files: [URL], into out: URL) async -> (Outcome, String) {
-        // a track only knows its file loosely: the opened files have to stay alive until everything is written
+        // a track only knows its file loosely: the opened files have to stay alive while their tracks are used
         var picked: [(asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange)] = []
         for file in files {
             let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -394,60 +394,10 @@ final class PieceJob {
             export.outputFileType = .mp4
             export.shouldOptimizeForNetworkUse = true
             await export.export()
+            withExtendedLifetime(picked) {}                  // the opened files stay until the export is through
             if export.status == .completed { return (.done, notes[0] + "; export") }
             notes.append("export: " + describe(export.error))
         }
-        if let why = await rewrite(picked, from: earliest, into: out) {
-            notes.append("copy: " + why)
-            return (.keep, notes.joined(separator: "; "))
-        }
-        return (.done, notes.joined(separator: "; ") + "; copy")
-    }
-
-    /// The second way: read the compressed samples of each track and write them into a new MP4 exactly as they are.
-    /// Returns nil when it worked, otherwise the reason.
-    private static func rewrite(_ picked: [(asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange)], from start: CMTime, into out: URL) async -> String? {
-        do {
-            try? FileManager.default.removeItem(at: out)
-            let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
-            writer.shouldOptimizeForNetworkUse = true
-            var lanes: [(reader: AVAssetReader, output: AVAssetReaderTrackOutput, input: AVAssetWriterInput)] = []
-            for (asset, track, _) in picked {
-                let reader = try AVAssetReader(asset: asset)
-                let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
-                output.alwaysCopiesSampleData = false
-                guard reader.canAdd(output) else { return "the reader refused a track" }
-                reader.add(output)
-                let formats = try await track.load(.formatDescriptions)
-                let input = AVAssetWriterInput(mediaType: track.mediaType, outputSettings: nil, sourceFormatHint: formats.first)
-                input.expectsMediaDataInRealTime = false
-                if track.mediaType == .video, let turn = try? await track.load(.preferredTransform) { input.transform = turn }
-                guard writer.canAdd(input) else { return "the writer refused a track" }
-                writer.add(input)
-                lanes.append((reader, output, input))
-            }
-            for lane in lanes where !lane.reader.startReading() { return "reading: " + describe(lane.reader.error) }
-            guard writer.startWriting() else { return "writing: " + describe(writer.error) }
-            writer.startSession(atSourceTime: start)
-            let all = DispatchGroup()
-            for lane in lanes {
-                all.enter()
-                lane.input.requestMediaDataWhenReady(on: DispatchQueue(label: "hiyaa.rewrite")) {
-                    while lane.input.isReadyForMoreMediaData {
-                        guard let sample = lane.output.copyNextSampleBuffer(), lane.input.append(sample) else {
-                            lane.input.markAsFinished()      // the end of the track, or the writer gave up
-                            all.leave()
-                            return
-                        }
-                    }
-                }
-            }
-            await withCheckedContinuation { (go: CheckedContinuation<Void, Never>) in all.notify(queue: .global()) { go.resume() } }
-            await writer.finishWriting()
-            if writer.status == .completed { return nil }
-            return "writing: " + describe(writer.error ?? lanes.compactMap { $0.reader.error }.first)
-        } catch {
-            return describe(error)
-        }
+        return (.keep, notes.joined(separator: "; "))
     }
 }

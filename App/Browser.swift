@@ -268,6 +268,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         wv.isOpaque = false
         wv.backgroundColor = .white
         wv.isHidden = true
+        if t.desktop { wv.customUserAgent = Browser.desktopAgent }
         container.addSubview(wv)
         t.webView = wv
         t.watch = [
@@ -450,6 +451,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         switch action {
         case "desktop":
             t.desktop.toggle()
+            wv.customUserAgent = t.desktop ? Browser.desktopAgent : nil      // nil = the usual iPhone one
             wv.reloadFromOrigin()
         case "find":
             wv.findInteraction?.presentFindNavigator(showingReplace: false)
@@ -631,6 +633,9 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         }
         announce()
     }
+
+    /// What "Desktop site" tells websites: Safari on a Mac, without the word "Mobile" that many sites go by.
+    static let desktopAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
     /// The small scripts that run inside website pages, away from the page's own scripts (web/page/*.js).
     /// "finder" reports the videos of a page, "cookies" gives scrolling back after a cookie banner was hidden.

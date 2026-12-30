@@ -61,6 +61,30 @@ window.SelfTestWeb = async function (SITE) {
     ok('a private tab leaves no history', !!s && s.private === true && (await Native.call('history', {})).length === count, 'history ' + count + ' -> ' + (await Native.call('history', {})).length);
     await Native.call('tabClose', { id: priv.id });
 
+    // ---- what websites may do, and the switches for it ----
+    await Native.call('go', { text: SITE + 'page.html' }); await loaded('Hiyaa test page');
+    await probe("location.href = 'tel:12345'; 1"); await wait(900);
+    ok('a jump into another app is stopped and you are told', notes.some(n => /another app/.test(n)) && /page\.html$/.test((await state()).url), J(notes));
+    await Native.call('page', { a: 'desktop' }); await wait(1200); await loaded('Hiyaa test page');
+    const big = await probe('navigator.userAgent');
+    await Native.call('page', { a: 'desktop' }); await wait(1200); await loaded('Hiyaa test page');
+    const phone = await probe('navigator.userAgent');
+    ok('"Desktop site" asks for the big version, and switching it off goes back', /Macintosh/.test(big || '') && !/Mobile/.test(big || '') && /iPhone/.test(phone || ''), (big || '').slice(0, 50) + ' … | ' + (phone || '').slice(0, 40) + ' …');
+    ok('websites see Hiyaa as Safari', /Version\/\S+ Mobile\/\S+ Safari\//.test(phone || ''), phone);
+    // two switches only count for tabs opened after flipping them, so each check opens a fresh tab
+    const fresh = async (page, title) => { const t = await Native.call('tabOpen', { url: SITE + page }); await loaded(title); await wait(2500); return t.id; };
+    let tid = await fresh('stream.html', 'Stream page'); const plays = await probe("document.querySelector('video').paused"); await Native.call('tabClose', { id: tid });
+    Store.set('autoplay', 'on'); await wait(300);
+    tid = await fresh('stream.html', 'Stream page'); const held = await probe("document.querySelector('video').paused"); await Native.call('tabClose', { id: tid });
+    Store.set('autoplay', 'off'); await wait(300);
+    if (plays === false) ok('"Stop autoplay" keeps a video from starting by itself', held === true, 'without the switch paused = ' + plays + ', with it paused = ' + held);
+    else out.push('NOTE "Stop autoplay" could not be checked here: the test video does not start by itself in this simulator (paused = ' + plays + ')');
+    tid = await fresh('tapped.html', 'Tapped'); const usual = await probe("navigator.audioSession ? navigator.audioSession.type : 'none'"); await Native.call('tabClose', { id: tid });
+    Store.set('webmix', 'on'); await wait(300);
+    tid = await fresh('tapped.html', 'Tapped'); const mixed = await probe("navigator.audioSession ? navigator.audioSession.type : 'none'"); await Native.call('tabClose', { id: tid });
+    Store.set('webmix', 'off'); await wait(300);
+    ok('"Keep music playing on websites" sets the sound of a website to mix with other apps', usual !== 'ambient' && mixed === 'ambient', 'usual: ' + usual + ', with the switch: ' + mixed);
+
     // ---- finding videos that come in pieces ----
     await Native.call('go', { text: SITE + 'stream.html' }); await loaded('Stream page');
     s = await until(async () => { const x = await state(); return x.videos && x.videos.length ? x : null; }, 15000); await wait(3000); s = s && await state();
