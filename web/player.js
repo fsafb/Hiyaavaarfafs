@@ -180,6 +180,20 @@
   let down = null, lastTap = 0, tapTimer = null, toggled = false, holdTimer = null, holding = false, unlockTimer = null;
   const fingers = new Map(); let pinch = null;                // two fingers zoom, one finger moves the zoomed picture
   const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+  // Sliding sideways moves through the video. It starts only after a clearly sideways move, so taps and up/down swipes never trigger it.
+  let scrub = null, scrubOut = null;
+  function scrubShow(t) {
+    const el = $('scrub'), by = t - scrub.from;
+    clearTimeout(scrubOut); el.classList.remove('out'); el.hidden = false;
+    $('scrubT').textContent = fmt(t); $('scrubD').textContent = (by < 0 ? '\u2212' : '+') + fmt(Math.abs(by));
+    $('scrubFill').style.width = t / video.duration * 100 + '%';
+  }
+  function scrubEnd(apply) {
+    const s = scrub, el = $('scrub'); scrub = null; dragging = false;
+    video.currentTime = apply ? s.t : s.from;               // exact spot on release; back to the start if the touch was cancelled
+    if (!s.paused) video.play().catch(() => {});
+    el.classList.add('out'); scrubOut = setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 220);
+  }
   function clampPan() { const mx = (zoom - 1) * innerWidth / 2, my = (zoom - 1) * innerHeight / 2; panX = clamp(panX, -mx, mx); panY = clamp(panY, -my, my); }
   function lift(e) {
     fingers.delete(e.pointerId);
@@ -195,6 +209,7 @@
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (fingers.size >= 2) {                                    // second finger: this is a pinch, not a tap or a hold
       clearTimeout(holdTimer); down = null; if (holding) { holding = false; video.playbackRate = speed; }
+      if (scrub) scrubEnd(true);
       if (fingers.size === 2) pinch = { d: spread(), z: zoom };
       return;
     }
@@ -205,13 +220,31 @@
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && fingers.size === 2) { zoom = clamp(pinch.z * spread() / pinch.d, 1, 4); clampPan(); layout(); return; }
     if (!down) return;
-    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) clearTimeout(holdTimer);
+    const mx = e.clientX - down.x, my = e.clientY - down.y;
+    if (Math.hypot(mx, my) > 12) clearTimeout(holdTimer);
+    if (scrub) {
+      const d = video.duration;
+      scrub.t = clamp(scrub.from + (e.clientX - scrub.x) / innerWidth * Math.min(d, 90), 0, d - 0.1);   // a swipe across the screen = 90 s, or the whole clip if it is shorter
+      const now = performance.now();
+      if (now - scrub.last > 60) { scrub.last = now; if (video.fastSeek) video.fastSeek(scrub.t); else video.currentTime = scrub.t; }   // quick jumps while the finger moves
+      paint(scrub.t); scrubShow(scrub.t);
+      return;
+    }
+    if (zoom === 1 && !holding && !down.vert) {
+      if (Math.abs(my) > 25 && Math.abs(my) > Math.abs(mx)) down.vert = true;       // going up or down: this touch can't start it any more
+      else if (Math.abs(mx) > 25 && Math.abs(mx) > Math.abs(my) * 2 && video.duration > 0 && isFinite(video.duration)) {
+        scrub = { from: video.currentTime, t: video.currentTime, x: e.clientX, last: 0, paused: video.paused };
+        dragging = true; video.pause();
+        return;
+      }
+    }
     if (zoom > 1 && !holding) { panX += e.clientX - down.lx; panY += e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY; clampPan(); layout(); }
   });
-  gest.addEventListener('pointercancel', e => { lift(e); clearTimeout(holdTimer); down = null; if (holding) { holding = false; video.playbackRate = speed; } });
+  gest.addEventListener('pointercancel', e => { lift(e); clearTimeout(holdTimer); down = null; if (scrub) scrubEnd(false); if (holding) { holding = false; video.playbackRate = speed; } });
   gest.addEventListener('pointerup', e => {
     clearTimeout(holdTimer);
     if (lift(e) || !down) return;
+    if (scrub) { down = null; scrubEnd(true); return; }
     const dx = e.clientX - down.x, dy = e.clientY - down.y; down = null;
     if (holding) { holding = false; video.playbackRate = speed; return; }
     if (zoom > 1 && Math.hypot(dx, dy) > 12) return;            // that was moving the zoomed picture
@@ -276,7 +309,7 @@
   function open(items, index) {
     queue = items.map(it => ({ id: it.id, name: it.name, src: it.src, cp: [] }));
     if (!queue.length) return;
-    isOpen = true; locked = false; clean = false; speed = 1; fingers.clear(); pinch = null; $('speedVal').textContent = 'Normal';
+    isOpen = true; locked = false; clean = false; speed = 1; fingers.clear(); pinch = null; scrub = null; dragging = false; $('scrub').hidden = true; $('speedVal').textContent = 'Normal';
     $('player').classList.remove('clean'); $('unlock').hidden = true;
     UI.showView('player');
     Native.call('bars', { hidden: true });

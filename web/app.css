@@ -171,3 +171,9 @@ input:focus{border-color:var(--accent)}input::placeholder{color:#8a7982}
 .chk{transition:background-color .2s ease,border-color .2s ease}.v.sel .th{transition:outline-color .2s ease}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 .unlock:active{transform:translateX(-50%) scale(.96)}   /* keeps its centring while pressed, or the finger would slide off it */
+/* sideways swipe: the little time display */
+.scrub{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);z-index:6;min-width:172px;padding:12px 18px 14px;border-radius:16px;text-align:center;pointer-events:none;animation:fadeIn .18s ease}
+.scrub.out{animation:fadeOut .22s ease forwards}
+.scrub b{display:block;font-size:27px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.scrub span{display:block;margin-top:2px;color:var(--accent);font-size:14.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.scrub .sl{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.2);margin-top:10px;overflow:hidden}.scrub .sl i{display:block;height:100%;background:var(--accent)}
