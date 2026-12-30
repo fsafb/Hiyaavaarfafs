@@ -21,12 +21,12 @@
   }
 
   // ---- stand-in, browser testing only ----
-  let fake = null;
+  let fake = null; const timers = {};
   async function standIn(cmd, a) {
     if (!fake) {
       const now = Date.now() / 1000, day = 86400;
       const mk = (id, name, file, size, duration, w, h, ago) =>
-        ({ id, name, src: 'samples/' + file, thumb: '', size, duration, width: w, height: h, added: now - ago, trashed: false });
+        ({ id, name, src: 'samples/' + file, thumb: '', size, duration, width: w, height: h, added: now - ago, trashed: false, source: id === 'a' ? 'x:111:0' : '' });
       fake = [mk('a', 'tutorial part 2', 'sample-wide.mp4', 212e6, 6, 480, 270, 3600),
               mk('b', 'waves to study to', 'sample-tall.mp4', 96e6, 4, 360, 640, 7200),
               mk('c', 'forest walk', 'sample-wide.mp4', 61e6, 6, 480, 270, day * 1.2),
@@ -44,6 +44,22 @@
       case 'share': case 'bars': return { ok: true };
       case 'poke': setTimeout(() => window.__native.event('library', null), 0); return { ok: true };
       case 'pickFiles': case 'pickPhotos': return { added: 0 };
+      case 'clipboardHasLink': return { has: location.hash === '#catch', change: 7 };
+      case 'clipboard': return { text: window.__clip || '' };
+      case 'cancelDownload': clearInterval(timers[a.id]); setTimeout(() => window.__native.event('download', { id: a.id, state: 'cancelled' }), 0); return { ok: true };
+      case 'download': {                                   // pretend: 5 MB a tick; a link with "fail" in it breaks half way
+        let got = 0; const total = 40e6;
+        timers[a.id] = setInterval(() => {
+          got += 5e6;
+          if (/fail/.test(a.url) && got >= 20e6) { clearInterval(timers[a.id]); window.__native.event('download', { id: a.id, state: 'failed', reason: 'no internet' }); }
+          else if (got >= total) {
+            clearInterval(timers[a.id]);
+            fake.push({ id: a.id, name: a.name, src: 'samples/sample-wide.mp4', thumb: '', size: total, duration: 6, width: 480, height: 270, added: Date.now() / 1000, trashed: false, source: a.source });
+            window.__native.event('download', { id: a.id, state: 'done' }); window.__native.event('library', null);
+          } else window.__native.event('download', { id: a.id, state: 'loading', received: got, total });
+        }, 120);
+        return { ok: true };
+      }
       case 'log': console.log('[log]', a.text); return { ok: true };
       default: return { error: 'unknown command ' + cmd };
     }

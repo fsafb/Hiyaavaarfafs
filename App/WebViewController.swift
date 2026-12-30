@@ -48,8 +48,12 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         view.addSubview(webView)
 
         NotificationCenter.default.addObserver(forName: VideoStore.didChange, object: nil, queue: .main) { [weak self] _ in
-            self?.webView.evaluateJavaScript("window.__native && window.__native.event('library', null)")
+            self?.send("library", [:])
         }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.send("active", [:])                        // the pages look for a freshly copied link
+        }
+        Downloads.shared.onEvent = { [weak self] in self?.send("download", $0) }
         loadApp()
     }
 
@@ -131,6 +135,25 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             let picker = PHPickerViewController(configuration: options)
             picker.delegate = self
             present(picker, animated: true)
+        case "download":
+            guard let jobID = args["id"] as? String, let text = args["url"] as? String, let url = URL(string: text), url.scheme == "https" else {
+                reply(id, ["error": "not a link that can be downloaded"])
+                break
+            }
+            Downloads.shared.start(id: jobID, url: url, name: args["name"] as? String ?? "video", source: args["source"] as? String)
+            reply(id, ["ok": true])
+        case "cancelDownload":
+            Downloads.shared.cancel(args["id"] as? String ?? "")
+            reply(id, ["ok": true])
+        case "clipboardHasLink":                             // only whether a link is there; iOS shows no paste prompt for this
+            let change = UIPasteboard.general.changeCount
+            let patterns: Set<UIPasteboard.DetectionPattern> = [.probableWebURL]
+            UIPasteboard.general.detectPatterns(for: patterns) { [weak self] result in
+                let has = ((try? result.get()) ?? []).contains(.probableWebURL)
+                DispatchQueue.main.async { self?.reply(id, ["has": has, "change": change]) }
+            }
+        case "clipboard":                                    // reading it: iOS may ask "Allow Paste"
+            reply(id, ["text": UIPasteboard.general.string ?? ""])
         case "poke":                                         // self-test: pretend the list changed
             NotificationCenter.default.post(name: VideoStore.didChange, object: nil)
             reply(id, ["ok": true])
@@ -142,6 +165,11 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         default:
             reply(id, ["error": "unknown command " + cmd])
         }
+    }
+
+    private func send(_ name: String, _ data: [String: Any]) {
+        guard let raw = try? JSONSerialization.data(withJSONObject: data), let json = String(data: raw, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.__native && window.__native.event('\(name)', \(json))")
     }
 
     private func reply(_ id: Int, _ value: Any) {

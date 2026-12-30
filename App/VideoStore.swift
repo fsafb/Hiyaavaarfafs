@@ -14,6 +14,7 @@ struct VideoItem: Codable {
     var added: Double
     var trashedAt: Double?
     var hasThumb: Bool
+    var source: String?       // where a download came from, to warn before saving it twice
 }
 
 /// Keeps the videos in a private folder that the Files app and the iPhone's search never see.
@@ -59,7 +60,7 @@ final class VideoStore: @unchecked Sendable {
         items.filter { $0.trashedAt == nil }.map { v in
             ["id": v.id, "name": v.name, "src": videosDir.appendingPathComponent(v.file).absoluteString,
              "thumb": v.hasThumb ? thumbsDir.appendingPathComponent(v.id + ".jpg").absoluteString : "",
-             "size": v.size, "duration": v.duration, "width": v.width, "height": v.height, "added": v.added]
+             "size": v.size, "duration": v.duration, "width": v.width, "height": v.height, "added": v.added, "source": v.source ?? ""]
         }
     }
 
@@ -117,9 +118,9 @@ final class VideoStore: @unchecked Sendable {
     }
 
     /// Step 1, any thread: put the file into the private folder. Returns nil if that failed.
-    func stash(_ source: URL, move: Bool, name: String?) -> Stashed? {
+    func stash(_ source: URL, move: Bool, name: String?, ext: String? = nil) -> Stashed? {
         let id = UUID().uuidString.lowercased()
-        let ext = source.pathExtension.isEmpty ? "mp4" : source.pathExtension.lowercased()
+        let ext = ext ?? (source.pathExtension.isEmpty ? "mp4" : source.pathExtension.lowercased())
         let dest = videosDir.appendingPathComponent(id + "." + ext)
         let fm = FileManager.default
         if !(move && (try? fm.moveItem(at: source, to: dest)) != nil) {      // moving is instant; copy when it isn't allowed
@@ -130,10 +131,10 @@ final class VideoStore: @unchecked Sendable {
     }
 
     /// Step 2, main thread: add it to the list, then read its length, size and a preview picture.
-    func register(_ s: Stashed) {
+    func register(_ s: Stashed, source: String? = nil) {
         let size = ((try? FileManager.default.attributesOfItem(atPath: s.dest.path))?[.size] as? NSNumber)?.int64Value ?? 0
         items.append(VideoItem(id: s.id, name: s.name, file: s.dest.lastPathComponent, size: size, duration: 0, width: 0, height: 0,
-                               added: Date().timeIntervalSince1970, trashedAt: nil, hasThumb: false))
+                               added: Date().timeIntervalSince1970, trashedAt: nil, hasThumb: false, source: source))
         saveIndex()
         NotificationCenter.default.post(name: VideoStore.didChange, object: nil)
         probe(id: s.id, url: s.dest)

@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<!-- ============ Videos (home in build 0.1) ============ -->
+<!-- ============ Videos (home until the browser exists) ============ -->
 <main id="videos" class="view on">
   <header class="hd">
     <h1 id="vTitle">Videos</h1>
@@ -21,7 +21,13 @@
       <button class="btn sm" id="cancelBtn">Cancel</button>
     </div>
   </header>
+  <div class="pad" id="tabsWrap"><div class="seg full tabs" id="tabs"><button data-v="list" class="on">Videos</button><button data-v="dl">Downloading</button></div></div>
   <div class="pad scroll" id="vScroll">
+    <div class="card catch" id="catch" hidden>
+      <div class="g"><b>You copied a link</b><small>Download the video from it?</small></div>
+      <button class="btn acc sm" id="catchGet">Download</button>
+      <button class="btn sm sq" id="catchX" aria-label="Dismiss"></button>
+    </div>
     <div class="card stor" id="stor"><span id="storText"></span><span class="m"><i id="storBar"></i></span></div>
     <div class="vgrid" id="grid"></div>
     <div class="empty2" id="empty" hidden>
@@ -31,6 +37,20 @@
       <button class="btn acc tall" id="emptyAdd"></button>
     </div>
     <p class="ver" id="ver"></p>
+  </div>
+  <div class="pad scroll" id="dScroll" hidden>
+    <div class="card padc">
+      <div class="lbl">Download from X</div>
+      <div class="xrow">
+        <input id="xUrl" type="url" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste a post link" aria-label="Post link">
+        <button class="btn sq" id="xPaste" aria-label="Paste"></button>
+        <button class="btn acc" id="xGet">Get</button>
+      </div>
+      <div class="xmsg" id="xMsg" hidden><span id="xMsgIcon"></span><div><b id="xMsgTitle"></b><small id="xMsgText"></small></div></div>
+    </div>
+    <div class="sec">Downloading now</div>
+    <div class="card" id="dlList" hidden></div>
+    <p class="none" id="dlNone">Nothing is downloading.</p>
   </div>
   <button class="btn acc fab" id="addBtn"></button>
   <div class="act" id="act" hidden>
@@ -85,9 +105,16 @@
 <section class="msheet" id="addSheet" hidden>
   <div class="grab"></div><h2>Add video</h2>
   <div class="card">
+    <button class="opt" data-a="link"><em></em><span class="g">Paste link<small>from X</small></span></button>
     <button class="opt" data-a="files"><em></em><span class="g">From Files</span></button>
     <button class="opt" data-a="photos"><em></em><span class="g">From Photos</span></button>
   </div>
+  <button class="txtbtn" data-a="cancel">Cancel</button>
+</section>
+<section class="msheet" id="qSheet" hidden>
+  <div class="grab"></div><h2>Choose quality</h2>
+  <p class="warn" id="qWarn" hidden>You already saved this one. Picking a quality saves it again.</p>
+  <div class="card" id="qList"></div>
   <button class="txtbtn" data-a="cancel">Cancel</button>
 </section>
 <section class="msheet" id="sortSheet" hidden>
@@ -117,5 +144,6 @@
 <script src="bridge.js"></script>
 <script src="player.js"></script>
 <script src="app.js"></script>
+<script src="downloads.js"></script>
 </body>
 </html>

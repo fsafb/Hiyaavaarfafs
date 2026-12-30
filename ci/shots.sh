@@ -39,10 +39,11 @@ shot() {   # shot <name> <seconds to wait> [extra launch arguments]
 
 shot empty 20                                   # first start is slow, and there are no videos yet
 shot videos 12 -uitest                          # -uitest adds the two sample clips
-for s in select add sort player-plain player player-menu player-boost player-checkpoints player-clean player-lock queue settings; do
+for s in select add sort downloads player-plain player player-menu player-boost player-checkpoints player-clean player-lock queue settings; do
   shot "$s" 7 -uitest -screen "$s"
 done
-shot selftest 22 -uitest -screen selftest
+shot selftest 60 -uitest -screen selftest
+shot x-live 14 -uitest -screen x-live           # after the self-test, so "already saved" shows
 shot deleted 6 -uitest -screen deleted          # last, because it really moves a video to the trash
 
 DATA=$(xcrun simctl get_app_container "$UDID" $ID data)

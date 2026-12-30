@@ -23,7 +23,7 @@
   // ---------- data ----------
   const SORTS = { new: ['Newest', (a, b) => b.added - a.added], old: ['Oldest', (a, b) => a.added - b.added], big: ['Biggest', (a, b) => b.size - a.size],
                   long: ['Longest', (a, b) => b.duration - a.duration], name: ['Name', (a, b) => a.name.localeCompare(b.name)] };
-  let items = [], sort = load('sort', 'new'), selecting = false;
+  let items = [], sort = load('sort', 'new'), selecting = false, tab = 'list';
   if (!SORTS[sort]) sort = 'new';
   const sel = new Set();
   const sorted = () => items.slice().sort(SORTS[sort][1]);
@@ -48,7 +48,11 @@
       if (list[i].thumb) b.querySelector('.th').style.backgroundImage = 'url("' + list[i].thumb + '")';
     });
     const none = !items.length;
-    $('empty').hidden = !none; $('stor').hidden = none; $('addBtn').hidden = none; $('vActions').hidden = none || selecting;
+    const dl = tab === 'dl';
+    $('vScroll').hidden = dl; $('dScroll').hidden = !dl;
+    $('tabs').children[0].textContent = 'Videos' + (items.length ? ' ' + items.length : '');
+    $('tabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
+    $('empty').hidden = !none; $('stor').hidden = none; $('addBtn').hidden = none || dl; $('vActions').hidden = none || selecting || dl;
     $('sActions').hidden = !selecting; $('act').hidden = !selecting;
     $('videos').classList.toggle('selecting', selecting);
     $('vTitle').textContent = selecting ? sel.size + ' selected' : 'Videos';
@@ -69,7 +73,7 @@
   $('addBtn').innerHTML = I('plus') + 'Add video'; $('emptyAdd').innerHTML = I('plus') + 'Add video';
   $('shareBtn').innerHTML = I('share') + 'Share'; $('playAllBtn').innerHTML = I('queue') + 'Play all'; $('deleteBtn').innerHTML = I('trash') + 'Delete';
   $('emptyBunny').innerHTML = Bunny.sleeping();
-  const addIcons = { files: 'doc', photos: 'img' };
+  const addIcons = { link: 'clip', files: 'doc', photos: 'img' };
   $('addSheet').querySelectorAll('.opt').forEach(b => { b.querySelector('em').innerHTML = I(addIcons[b.dataset.a]); b.insertAdjacentHTML('beforeend', I('chev', 's')); });
 
   $('grid').addEventListener('click', e => {
@@ -80,6 +84,9 @@
     if (v) Player.open([v], 0);
   });
   const setSelecting = on => { selecting = on; sel.clear(); render(); };
+  UI.setTab = t => { tab = t; if (selecting) setSelecting(false); else render(); };
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) UI.setTab(b.dataset.v); });
+  UI.toast = (text, undo) => toast(text, undo);
   $('selectBtn').onclick = () => setSelecting(true);
   $('cancelBtn').onclick = () => setSelecting(false);
   $('allBtn').onclick = () => { if (sel.size === items.length) sel.clear(); else items.forEach(v => sel.add(v.id)); render(); };
@@ -96,6 +103,7 @@
   $('addSheet').addEventListener('click', async e => {
     const b = e.target.closest('.opt'); if (!b) return;
     UI.closeSheets();
+    if (b.dataset.a === 'link') { UI.setTab('dl'); Downloads.paste(); return; }
     const r = await Native.call(b.dataset.a === 'files' ? 'pickFiles' : 'pickPhotos');
     if (r && r.added) { await refresh(); toast(r.added + (r.added === 1 ? ' video added' : ' videos added')); }
     else if (r && r.error) toast(r.error);
@@ -118,6 +126,8 @@
     if (h === 'select') { setSelecting(true); sorted().slice(0, 2).forEach(v => sel.add(v.id)); render(); }
     else if (h === 'add') openAdd();
     else if (h === 'sort') $('sortBtn').onclick();
+    else if (h === 'downloads') UI.setTab('dl');
+    else if (h === 'x-live') { UI.setTab('dl'); Downloads.get(Downloads.TEST_POST); }
     else if (h === 'deleted') { setSelecting(true); sel.add(sorted()[0].id); await $('deleteBtn').onclick(); }
     else if (h.startsWith('player') || h === 'queue' || h === 'settings') {
       if (!wide) return;
@@ -162,6 +172,19 @@
       ok('a video actually plays', played);
       ok('boost engine available', !!(window.AudioContext || window.webkitAudioContext));
       ok('mixing with other audio available', !!(navigator.audioSession && 'type' in navigator.audioSession));
+      const clip = await Native.call('clipboardHasLink'); ok('clipboard check answers', clip && typeof clip.has === 'boolean', JSON.stringify(clip));
+      // the X download for real. The lookup services and X are not ours, so a problem here informs but doesn't count as a failure.
+      try {
+        const X = Downloads._test, post = X.parsePost(Downloads.TEST_POST), res = await X.lookUp(post), opts = res.videos[0].options;
+        out.push('LIVE lookup ok — ' + res.videos.length + ' video(s) by @' + res.author + ', choices: ' + opts.map(o => o.w + 'x' + o.h + ' @' + o.bitrate + ' ~' + Math.round(o.bytes / 1e6) + 'MB').join(', '));
+        const small = opts[opts.length - 1], source = 'x:' + post.id + ':0';
+        const end = new Promise(r => { Native.on('download', d => { if (d.id === 'selftest' && d.state !== 'loading') r(d); }); setTimeout(() => r({ state: 'still running after 35 s' }), 35000); });
+        await Native.call('download', { id: 'selftest', url: small.url, name: 'live test', source });
+        const d = await end; await new Promise(r => setTimeout(r, 3000));
+        const got = (await Native.call('list')).find(v => v.source === source);
+        out.push('LIVE download ' + (d.state === 'done' && got && got.duration > 0 ? 'ok' : 'problem') + ' — ' + d.state + (d.reason ? ' (' + d.reason + ')' : '') +
+          (got ? ', saved ' + got.size + ' bytes, ' + got.duration.toFixed(1) + ' s, ' + got.width + 'x' + got.height + ', picture ' + (got.thumb ? 'yes' : 'no') : ', not in the list'));
+      } catch (e) { out.push('LIVE lookup problem — ' + e.message); }
       await Native.call('log', { text: out.join('\n') });
       document.body.innerHTML = '<pre style="padding:70px 16px;white-space:pre-wrap;font:600 13px/1.5 ui-monospace,monospace;color:#fff">' + out.join('\n').replace(/</g, '&lt;') + '</pre>';
     }
