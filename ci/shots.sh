@@ -27,27 +27,37 @@ xcrun simctl bootstatus "$UDID" -b > /dev/null
 echo "boot: $SECONDS s" >> "$OUT/simulator.txt"
 xcrun simctl install "$UDID" "$APP" || { echo "install failed" >> "$OUT/simulator.txt"; exit 1; }
 
-shot() {   # shot <name> <seconds to wait> [extra launch arguments]
-  local name=$1 wait=$2 t0=$SECONDS; shift 2
-  xcrun simctl terminate "$UDID" $ID > /dev/null 2>&1; local t1=$SECONDS
-  xcrun simctl launch "$UDID" $ID "$@" > /dev/null || echo "launch failed: $name" >> "$OUT/simulator.txt"; local t2=$SECONDS
-  sleep "$wait"
+DATA=""     # the app's own folder inside the simulator, known once the app is installed
+shot() {   # shot <name> <longest wait in seconds> [extra launch arguments]. The app says when the screen is up.
+  local name=$1 max=$2 t0=$SECONDS ready=no; shift 2
+  xcrun simctl terminate "$UDID" $ID > /dev/null 2>&1
+  [ -n "$DATA" ] && rm -f "$DATA/Library/Caches/ready.txt"
+  xcrun simctl launch "$UDID" $ID "$@" -screen "$name" > /dev/null || echo "launch failed: $name" >> "$OUT/simulator.txt"
+  local t1=$SECONDS
+  while [ $((SECONDS - t1)) -lt "$max" ]; do
+    [ -z "$DATA" ] && DATA=$(xcrun simctl get_app_container "$UDID" $ID data 2> /dev/null)
+    if [ -n "$DATA" ] && [ -f "$DATA/Library/Caches/ready.txt" ]; then ready=yes; break; fi
+    sleep 1
+  done
+  local waited=$((SECONDS - t1))
+  sleep 2                                                   # let the animations finish
   xcrun simctl io "$UDID" screenshot "$OUT/screens/$name.png" > /dev/null 2>&1
   sips -Z 1300 "$OUT/screens/$name.png" > /dev/null 2>&1    # smaller pictures keep the results branch light
-  echo "$name: stop $((t1 - t0)) s, start $((t2 - t1)) s, wait $wait s, picture $((SECONDS - t2 - wait)) s" >> "$OUT/simulator.txt"
+  echo "$name: ready $ready after $waited s (start took $((t1 - t0)) s)" >> "$OUT/simulator.txt"
 }
 
-shot empty 20                                   # first start is slow, and there are no videos yet
-shot videos 12 -uitest                          # -uitest adds the two sample clips
+shot empty 90                                   # first start is slow, and there are no videos yet
+shot videos 90 -uitest                          # -uitest adds the two sample clips
 for s in select add sort downloads trash player-plain player player-menu player-boost player-checkpoints player-clean player-blur player-lock queue settings; do
-  shot "$s" 7 -uitest -screen "$s"
+  shot "$s" 60 -uitest
 done
-shot selftest 60 -uitest -screen selftest
-shot x-live 14 -uitest -screen x-live           # after the self-test, so "already saved" shows
-shot deleted 6 -uitest -screen deleted          # last, because it really moves a video to the trash
+shot selftest 150 -uitest
+shot x-live 60 -uitest                          # after the self-test, so "already saved" shows
+shot deleted 60 -uitest                         # last, because it really moves a video to the trash
 
 DATA=$(xcrun simctl get_app_container "$UDID" $ID data)
 cp "$DATA/Library/Caches/selftest.txt" "$OUT/selftest.txt" 2>/dev/null || echo "FAIL the self-test wrote no result" > "$OUT/selftest.txt"
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1
 cat "$OUT/selftest.txt"
-if grep -q "^FAIL" "$OUT/selftest.txt"; then exit 1; fi
+cp "$DATA/Library/Caches/problem.txt" "$OUT/problem.txt" 2> /dev/null && cat "$OUT/problem.txt"
+if grep -q "^FAIL" "$OUT/selftest.txt" || grep -q "ready no" "$OUT/simulator.txt"; then exit 1; fi

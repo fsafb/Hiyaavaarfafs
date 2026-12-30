@@ -124,7 +124,7 @@
 
   // ---------- start ----------
   Native.call('info').then(i => { if (i && i.version) $('ver').textContent = 'Hiyaa ' + i.version + ' (' + i.build + ')'; });
-  refresh().then(testState);
+  refresh().then(testState).then(() => { if (window.__screen) Native.call('log', { name: 'ready', text: window.__screen }); });   // tells the automatic screenshots the screen is up
 
   // Opens a fixed state when the app is started with a screen name. Used for the automatic screenshots.
   async function testState() {
@@ -135,7 +135,7 @@
     else if (h === 'add') openAdd();
     else if (h === 'sort') $('sortBtn').onclick();
     else if (h === 'downloads') UI.setTab('dl');
-    else if (h === 'x-live') { UI.setTab('dl'); Downloads.get(Downloads.TEST_POST); }
+    else if (h === 'x-live') { UI.setTab('dl'); await Downloads.get(Downloads.TEST_POST); }
     else if (h === 'trash') $('trashEmpty').onclick();
     else if (h === 'deleted') { setSelecting(true); sel.add(sorted()[0].id); await $('deleteBtn').onclick(); }
     else if (h.startsWith('player') || h === 'queue' || h === 'settings') {

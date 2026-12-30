@@ -51,7 +51,7 @@
     throw last;
   }
   const label = o => (o.w && o.h ? Math.min(o.w, o.h) + 'p' : 'Best quality');
-  const detail = o => [o.w && o.h ? o.w + '×' + o.h : '', o.bytes ? 'about ' + mb(o.bytes) : ''].filter(Boolean).join(' · ');
+  const detail = o => [o.w && o.h ? o.w + '×' + o.h : '', o.bytes ? 'up to ' + mb(o.bytes) : ''].filter(Boolean).join(' · ');
   function nameFor(res, post, i, many) {
     const words = res.text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
     const base = words ? (words.length > 48 ? words.slice(0, 48).trim() + '…' : words) : '@' + (res.author || post.user) + ' video';

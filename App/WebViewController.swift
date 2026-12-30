@@ -58,13 +58,20 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
     }
 
     private func loadApp() {
-        // the web view may read one folder only, so the pages are put next to the videos (fresh copy on every start)
+        // The web view may read one folder only, so the pages are kept next to the videos.
+        // They are copied once per app version, not on every start: with a full phone a copy could fail and leave nothing to show.
         let fm = FileManager.default
         let base = VideoStore.shared.baseDir
         let pages = base.appendingPathComponent("web", isDirectory: true)
-        try? fm.removeItem(at: pages)
-        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true) {
-            try? fm.copyItem(at: bundled, to: pages)
+        let stamp = pages.appendingPathComponent("build.txt")
+        let info = Bundle.main.infoDictionary
+        let build = "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
+        if (try? String(contentsOf: stamp, encoding: .utf8)) != build,
+           let bundled = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true) {
+            try? fm.removeItem(at: pages)
+            if (try? fm.copyItem(at: bundled, to: pages)) != nil {
+                try? build.write(to: stamp, atomically: true, encoding: .utf8)
+            }
         }
         webView.loadFileURL(pages.appendingPathComponent("index.html"), allowingReadAccessTo: base)
     }
@@ -81,7 +88,22 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         decisionHandler(navigationAction.request.url?.isFileURL == true ? .allow : .cancel)   // only the app's own pages
     }
 
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        note("problem", "the page did not load: \(error.localizedDescription)")
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        note("problem", "the page stopped loading: \(error.localizedDescription)")
+    }
+
+    /// Leaves a small text file where the automatic tests can read it.
+    private func note(_ name: String, _ text: String) {
+        let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(name + ".txt")
+        try? text.write(to: file, atomically: true, encoding: .utf8)
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        note("problem", "the page's process was stopped by iOS and reloaded")
         loadApp()                                            // iOS stopped the page to free memory: bring it back
     }
 
@@ -160,10 +182,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         case "poke":                                         // self-test: pretend the list changed
             NotificationCenter.default.post(name: VideoStore.didChange, object: nil)
             reply(id, ["ok": true])
-        case "log":                                          // the self-test leaves its result where the build can read it
-            let text = args["text"] as? String ?? ""
-            let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest.txt")
-            try? text.write(to: file, atomically: true, encoding: .utf8)
+        case "log":                                          // the automatic tests leave "selftest" and "ready" notes
+            note(args["name"] as? String == "ready" ? "ready" : "selftest", args["text"] as? String ?? "")
             reply(id, ["ok": true])
         default:
             reply(id, ["error": "unknown command " + cmd])
