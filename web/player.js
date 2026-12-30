@@ -16,7 +16,7 @@
   let rot = load('rot', 'auto'), fit = load('fit', 'auto'), skipAhead = +load('skip', '10'), startSound = load('startsound', 'keep');
   let boost = parseFloat(load('boost', '2')); if (isNaN(boost)) boost = 2;
   let mixOn = load('mix', 'false') === 'true';
-  let speed = 1, locked = false, clean = false, dragging = false, shown = false, lastT = 0;
+  let speed = 1, locked = false, clean = false, dragging = false, shown = false, lastT = 0, pinned = false;
   const cur = () => queue[qi];
 
   // ---------- icons that never change ----------
@@ -151,7 +151,7 @@
     chrome.classList.toggle('show', shown);
     if (!shown) { pmenu.hidden = true; boostRow.hidden = true; $('moreBtn').classList.remove('on'); $('volBtn').classList.remove('on'); }
     clearTimeout(hideTimer);
-    if (shown) hideTimer = setTimeout(() => {                                   // hide by itself while playing
+    if (shown && !pinned) hideTimer = setTimeout(() => {                                   // hide by itself while playing
       if (!video.paused && !dragging && pmenu.hidden && boostRow.hidden) show(false); else show(true);
     }, 3500);
   }
@@ -260,5 +260,11 @@
     UI.closeSheets(); UI.showView('videos');
   }
 
-  window.Player = { open, close, _test: { show, setClean, setLocked, checkpoint, openMenu: () => $('moreBtn').onclick(), openBoost: () => $('volBtn').onclick(), openQueue: () => $('queueBtn').onclick(), openSettings: () => { renderSettings(); UI.openSheet('setSheet'); }, seek: t => new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = t; }) } };
+  // only for the automatic tests: how loud the sound is after the boost (0 = silence)
+  function level() {
+    if (!gain) return Promise.resolve(-1);
+    const an = ctx.createAnalyser(), data = new Uint8Array(an.fftSize); gain.connect(an);
+    return new Promise(r => setTimeout(() => { an.getByteTimeDomainData(data); gain.disconnect(an); r(Math.max(...data) - Math.min(...data)); }, 700));
+  }
+  window.Player = { open, close, _test: { level, audio: () => ctx ? ctx.state : 'none', pin: () => { pinned = true; }, show, setClean, setLocked, checkpoint, openMenu: () => $('moreBtn').onclick(), openBoost: () => $('volBtn').onclick(), openQueue: () => $('queueBtn').onclick(), openSettings: () => { renderSettings(); UI.openSheet('setSheet'); }, seek: t => new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = t; }) } };
 })();

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 /// The one screen of the app: a web view that shows the pages from the "web" folder
 /// and answers their requests (list videos, add, share, delete …).
+/// Pages and videos are plain local files, so iOS plays a video straight from disk, however big it is.
 final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate,
                                UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
     static let background = UIColor(red: 0.071, green: 0.051, blue: 0.063, alpha: 1)
@@ -23,7 +24,13 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         view.backgroundColor = Self.background
 
         let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(SchemeHandler(), forURLScheme: "hiyaa")
+        config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")   // lets the volume boost work on local videos
+        let args = CommandLine.arguments                     // "-screen <name>" opens a fixed state for the automatic screenshots
+        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count,
+           args[i + 1].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
+            config.userContentController.addUserScript(WKUserScript(source: "window.__screen = '\(args[i + 1])';",
+                                                                    injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "hiyaa")
@@ -47,13 +54,15 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
     }
 
     private func loadApp() {
-        var address = "hiyaa://app/index.html"
-        let args = CommandLine.arguments                     // "-screen <name>" opens a fixed state for the automatic screenshots
-        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count,
-           args[i + 1].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
-            address += "#" + args[i + 1]
+        // the web view may read one folder only, so the pages are put next to the videos (fresh copy on every start)
+        let fm = FileManager.default
+        let base = VideoStore.shared.baseDir
+        let pages = base.appendingPathComponent("web", isDirectory: true)
+        try? fm.removeItem(at: pages)
+        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true) {
+            try? fm.copyItem(at: bundled, to: pages)
         }
-        webView.load(URLRequest(url: URL(string: address)!))
+        webView.loadFileURL(pages.appendingPathComponent("index.html"), allowingReadAccessTo: base)
     }
 
     override var prefersStatusBarHidden: Bool { barsHidden }
@@ -65,7 +74,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(navigationAction.request.url?.scheme == "hiyaa" ? .allow : .cancel)   // only the app's own pages
+        decisionHandler(navigationAction.request.url?.isFileURL == true ? .allow : .cancel)   // only the app's own pages
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -122,6 +131,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             let picker = PHPickerViewController(configuration: options)
             picker.delegate = self
             present(picker, animated: true)
+        case "poke":                                         // self-test: pretend the list changed
+            NotificationCenter.default.post(name: VideoStore.didChange, object: nil)
+            reply(id, ["ok": true])
         case "log":                                          // the self-test leaves its result where the build can read it
             let text = args["text"] as? String ?? ""
             let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest.txt")

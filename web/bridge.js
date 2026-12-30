@@ -42,6 +42,7 @@
       case 'storage': return { used: fake.filter(v => !v.trashed).reduce((s, v) => s + v.size, 0), free: 40e9 };
       case 'info': return { version: 'dev', build: 'browser' };
       case 'share': case 'bars': return { ok: true };
+      case 'poke': setTimeout(() => window.__native.event('library', null), 0); return { ok: true };
       case 'pickFiles': case 'pickPhotos': return { added: 0 };
       case 'log': console.log('[log]', a.text); return { ok: true };
       default: return { error: 'unknown command ' + cmd };

@@ -28,7 +28,7 @@
   const sel = new Set();
   const sorted = () => items.slice().sort(SORTS[sort][1]);
 
-  const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e7 ? Math.round(b / 1e6) + ' MB' : (b / 1e6).toFixed(1) + ' MB';
+  const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e7 ? Math.round(b / 1e6) + ' MB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e3) + ' KB';
   const dur = t => { t = Math.round(t || 0); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
   function when(ts) {
     const d = new Date(ts * 1000), now = new Date(), day = 86400000;
@@ -110,9 +110,9 @@
   Native.call('info').then(i => { if (i && i.version) $('ver').textContent = 'Hiyaa ' + i.version + ' (' + i.build + ')'; });
   refresh().then(testState);
 
-  // Opens a fixed state when the app is started with "#name". Used for the automatic screenshots.
+  // Opens a fixed state when the app is started with a screen name. Used for the automatic screenshots.
   async function testState() {
-    const h = location.hash.slice(1); if (!h) return;
+    const h = window.__screen || location.hash.slice(1); if (!h) return;
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const wide = sorted().find(v => v.width > v.height) || sorted()[0];
     if (h === 'select') { setSelecting(true); sorted().slice(0, 2).forEach(v => sel.add(v.id)); render(); }
@@ -125,7 +125,7 @@
       await wait(1500);
       const T = Player._test;
       if (h === 'player-plain') return;
-      T.show(true);
+      T.pin(); T.show(true);
       if (h === 'player-menu') T.openMenu();
       else if (h === 'player-boost') T.openBoost();
       else if (h === 'player-checkpoints') { await T.seek(1); T.checkpoint(); await T.seek(3); T.checkpoint(); T.show(true); }
@@ -139,13 +139,22 @@
       const a = await Native.call('list'); ok('list returns videos', Array.isArray(a) && a.length > 0, 'count ' + (a && a.length));
       if (a && a.length) {
         ok('video has a file address', typeof a[0].src === 'string' && a[0].src.length > 0, a[0].src);
-        const head = await fetch(a[0].src, { headers: { Range: 'bytes=0-99' } }).then(r => r.status + ' ' + r.headers.get('Content-Range')).catch(e => 'error ' + e);
-        ok('video file is served in pieces', head.startsWith('206'), head);
         await Native.call('trash', { ids: [a[0].id] }); const b = await Native.call('list'); ok('trash hides a video', b.length === a.length - 1);
         await Native.call('restore', { ids: [a[0].id] }); const c = await Native.call('list'); ok('undo brings it back', c.length === a.length);
         await new Promise(r => setTimeout(r, 2500)); const d = await Native.call('list');
         ok('duration was read', d.every(v => v.duration > 0), d.map(v => v.duration).join(', '));
         ok('thumbnails were made', d.every(v => v.thumb), d.map(v => v.thumb).join(', '));
+      }
+      let events = 0; Native.on('library', () => events++);
+      await Native.call('poke'); await new Promise(r => setTimeout(r, 500)); ok('the list hears about changes', events > 0);
+      const long = (await Native.call('list')).sort((x, y) => y.duration - x.duration)[0];
+      if (long) {                                          // the real player, with the boost engine in the sound path
+        const T = Player._test, v = $('video');
+        Player.open([long], 0); await new Promise(r => setTimeout(r, 4000));
+        let played = 0; for (let i = 0; i < v.played.length; i++) played += v.played.end(i) - v.played.start(i);
+        ok('player plays with boost attached', played > 1.5, played.toFixed(1) + ' s played in 4 s, sound engine ' + T.audio() + ', muted ' + v.muted);
+        const lvl = await T.level(); ok('boost hears the video sound', lvl > 4, 'level ' + lvl + ' of 255');
+        Player.close();
       }
       const st = await Native.call('storage'); ok('storage numbers', st && st.used > 0 && st.free > 0, JSON.stringify(st));
       const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.src = a && a[0] ? a[0].src : '';

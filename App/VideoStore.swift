@@ -24,6 +24,7 @@ final class VideoStore: @unchecked Sendable {
 
     struct Stashed { let id: String; let dest: URL; let name: String }
 
+    let baseDir: URL            // the web view may read everything in here
     let videosDir: URL
     let thumbsDir: URL
     private let indexURL: URL
@@ -37,6 +38,7 @@ final class VideoStore: @unchecked Sendable {
         thumbsDir = base.appendingPathComponent("thumbs", isDirectory: true)
         indexURL = base.appendingPathComponent("index.json")
         shareDir = fm.temporaryDirectory.appendingPathComponent("share", isDirectory: true)
+        baseDir = base
         try? fm.createDirectory(at: videosDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: thumbsDir, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -55,7 +57,8 @@ final class VideoStore: @unchecked Sendable {
 
     func list() -> [[String: Any]] {
         items.filter { $0.trashedAt == nil }.map { v in
-            ["id": v.id, "name": v.name, "src": "/v/" + v.file, "thumb": v.hasThumb ? "/t/" + v.id + ".jpg" : "",
+            ["id": v.id, "name": v.name, "src": videosDir.appendingPathComponent(v.file).absoluteString,
+             "thumb": v.hasThumb ? thumbsDir.appendingPathComponent(v.id + ".jpg").absoluteString : "",
              "size": v.size, "duration": v.duration, "width": v.width, "height": v.height, "added": v.added]
         }
     }

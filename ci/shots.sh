@@ -20,23 +20,25 @@ UDID=${UDID%% *}
 
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b > /dev/null
+echo "boot: $SECONDS s" >> "$OUT/simulator.txt"
 xcrun simctl install "$UDID" "$APP" || { echo "install failed" >> "$OUT/simulator.txt"; exit 1; }
 
 shot() {   # shot <name> <seconds to wait> [extra launch arguments]
-  local name=$1 wait=$2; shift 2
-  xcrun simctl terminate "$UDID" $ID > /dev/null 2>&1
-  xcrun simctl launch "$UDID" $ID "$@" > /dev/null || echo "launch failed: $name" >> "$OUT/simulator.txt"
+  local name=$1 wait=$2 t0=$SECONDS; shift 2
+  xcrun simctl terminate "$UDID" $ID > /dev/null 2>&1; local t1=$SECONDS
+  xcrun simctl launch "$UDID" $ID "$@" > /dev/null || echo "launch failed: $name" >> "$OUT/simulator.txt"; local t2=$SECONDS
   sleep "$wait"
   xcrun simctl io "$UDID" screenshot "$OUT/screens/$name.png" > /dev/null 2>&1
   sips -Z 1300 "$OUT/screens/$name.png" > /dev/null 2>&1    # smaller pictures keep the results branch light
+  echo "$name: stop $((t1 - t0)) s, start $((t2 - t1)) s, wait $wait s, picture $((SECONDS - t2 - wait)) s" >> "$OUT/simulator.txt"
 }
 
 shot empty 20                                   # first start is slow, and there are no videos yet
-shot videos 8 -uitest                           # -uitest adds the two sample clips
+shot videos 12 -uitest                          # -uitest adds the two sample clips
 for s in select add sort player-plain player player-menu player-boost player-checkpoints player-clean player-lock queue settings; do
   shot "$s" 7 -uitest -screen "$s"
 done
-shot selftest 16 -uitest -screen selftest
+shot selftest 22 -uitest -screen selftest
 shot deleted 6 -uitest -screen deleted          # last, because it really moves a video to the trash
 
 DATA=$(xcrun simctl get_app_container "$UDID" $ID data)
