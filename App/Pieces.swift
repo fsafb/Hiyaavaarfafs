@@ -368,14 +368,15 @@ final class PieceJob {
     /// The last step: one normal MP4 out of the picture file and, if there is one, the sound file. Nothing is re-encoded.
     /// Two ways are tried: iOS's export, then copying the samples one by one. The text says what happened (for the self-test).
     private static func combine(_ files: [URL], into out: URL) async -> (Outcome, String) {
-        var picked: [(track: AVAssetTrack, range: CMTimeRange)] = []
+        // a track only knows its file loosely: the opened files have to stay alive until everything is written
+        var picked: [(asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange)] = []
         for file in files {
             let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let tracks = try? await asset.load(.tracks) else { continue }
             for track in tracks where track.mediaType == .video || track.mediaType == .audio {
                 if picked.contains(where: { $0.track.mediaType == track.mediaType }) { continue }     // one picture and one sound track
                 guard let range = try? await track.load(.timeRange), range.duration.seconds > 0 else { continue }
-                picked.append((track, range))
+                picked.append((asset, track, range))
             }
         }
         guard !picked.isEmpty, let earliest = picked.map({ $0.range.start }).min() else { return (.unreadable, "iOS found no picture or sound in the joined file") }
@@ -383,7 +384,7 @@ final class PieceJob {
 
         let whole = AVMutableComposition()
         var built = true
-        for (track, range) in picked {
+        for (_, track, range) in picked {
             guard let copy = whole.addMutableTrack(withMediaType: track.mediaType, preferredTrackID: kCMPersistentTrackID_Invalid) else { built = false; break }
             do { try copy.insertTimeRange(range, of: track, at: range.start - earliest) } catch { notes.append("insert: " + describe(error)); built = false; break }   // keeps picture and sound in step
             if track.mediaType == .video, let turn = try? await track.load(.preferredTransform) { copy.preferredTransform = turn }
@@ -405,14 +406,13 @@ final class PieceJob {
 
     /// The second way: read the compressed samples of each track and write them into a new MP4 exactly as they are.
     /// Returns nil when it worked, otherwise the reason.
-    private static func rewrite(_ picked: [(track: AVAssetTrack, range: CMTimeRange)], from start: CMTime, into out: URL) async -> String? {
+    private static func rewrite(_ picked: [(asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange)], from start: CMTime, into out: URL) async -> String? {
         do {
             try? FileManager.default.removeItem(at: out)
             let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
             writer.shouldOptimizeForNetworkUse = true
             var lanes: [(reader: AVAssetReader, output: AVAssetReaderTrackOutput, input: AVAssetWriterInput)] = []
-            for (track, _) in picked {
-                guard let asset = track.asset else { return "a track lost its file" }
+            for (asset, track, _) in picked {
                 let reader = try AVAssetReader(asset: asset)
                 let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
                 output.alwaysCopiesSampleData = false
