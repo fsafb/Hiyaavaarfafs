@@ -7,18 +7,32 @@
   // ---------- views, sheets, toast (shared with the player) ----------
   const sheets = () => document.querySelectorAll('.msheet');
   window.UI = {
-    showView(id) { document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id)); },
-    openSheet(id) { sheets().forEach(s => { s.hidden = s.id !== id; }); $('dim').hidden = false; },
-    closeSheets() { sheets().forEach(s => { s.hidden = true; }); $('dim').hidden = true; }
+    // The list is always there; the player slides up over it. "done" runs when the player has slid away.
+    showView(id, done) {
+      const p = $('player');
+      clearTimeout(leaveTimer); p.classList.remove('leaving');
+      if (id === 'player') p.classList.add('on');
+      else if (p.classList.contains('on')) { p.classList.add('leaving'); leaveTimer = setTimeout(() => { p.classList.remove('on', 'leaving'); if (done) done(); }, 320); }
+    },
+    openSheet(id) { sheets().forEach(s => { if (s.id === id) appear(s); else { clearTimeout(going.get(s)); s.classList.remove('out'); s.hidden = true; } }); appear($('dim')); },
+    closeSheets() { sheets().forEach(s => leave(s, 280)); leave($('dim'), 280); }
   };
+  let leaveTimer = null;
+  const going = new WeakMap();                 // things that are playing their leaving animation
+  function appear(el) { clearTimeout(going.get(el)); el.classList.remove('out'); el.hidden = false; }
+  function leave(el, ms) {
+    if (el.hidden || el.classList.contains('out')) return;
+    el.classList.add('out'); going.set(el, setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, ms));
+  }
+  document.addEventListener('touchstart', () => {}, { passive: true });   // lets buttons show their pressed look on the iPhone
   $('dim').onclick = UI.closeSheets;
   document.querySelectorAll('[data-a=cancel]').forEach(b => { b.onclick = UI.closeSheets; });
   let toastTimer = null, undoFn = null;
   function toast(text, undo, ms) {
-    $('toastText').textContent = text; undoFn = undo || null; $('toastUndo').hidden = !undo; $('toast').hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, ms || (undo ? 6000 : 2500));
+    $('toastText').textContent = text; undoFn = undo || null; $('toastUndo').hidden = !undo; appear($('toast'));
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => leave($('toast'), 250), ms || (undo ? 6000 : 2500));
   }
-  $('toastUndo').onclick = () => { $('toast').hidden = true; if (undoFn) undoFn(); };
+  $('toastUndo').onclick = () => { leave($('toast'), 250); if (undoFn) undoFn(); };
 
   // ---------- data ----------
   const SORTS = { new: ['Newest', (a, b) => b.added - a.added], old: ['Oldest', (a, b) => a.added - b.added], big: ['Biggest', (a, b) => b.size - a.size],
@@ -73,7 +87,7 @@
   Native.on('importing', d => toast('Adding ' + d.count + (d.count === 1 ? ' video…' : ' videos…'), null, 120000));   // big videos from Photos take a while
   $('trashEmpty').onclick = () => {
     $('cTitle').textContent = 'Empty the trash?'; $('cText').textContent = 'The deleted videos are removed for good. This can\'t be undone.'; $('cYes').textContent = 'Delete for good';
-    $('cYes').onclick = async () => { UI.closeSheets(); await Native.call('emptyTrash'); $('toast').hidden = true; await refresh(); toast('Trash emptied'); };
+    $('cYes').onclick = async () => { UI.closeSheets(); await Native.call('emptyTrash'); await refresh(); toast('Trash emptied'); };
     UI.openSheet('confirmSheet');
   };
 

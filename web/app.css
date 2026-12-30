@@ -130,3 +130,44 @@ input:focus{border-color:var(--accent)}input::placeholder{color:#8a7982}
 .btn.wide{width:100%}
 #backdrop{position:absolute;left:-15%;top:-15%;width:130%;height:130%;filter:blur(30px) brightness(.6);display:none}
 .lbl2{margin-top:14px}
+
+/* ---- roomier player and calmer motion ---- */
+:root{--out:cubic-bezier(.22,.9,.3,1);--in:cubic-bezier(.5,0,.85,.35)}
+/* things react when pressed */
+.btn,.i,.bigp,.v .th,.seg button{transition:transform .18s var(--out),background-color .22s ease,color .22s ease}
+.btn:active,.i:active{transform:scale(.94)}.v:active .th{transform:scale(.97)}
+.opt,.li{transition:background-color .2s ease}.opt:active,.li:active{background:rgba(249,201,220,.08)}
+.sw,.sw::after{transition:background-color .25s ease,left .25s var(--out)}
+/* the list stays underneath; the player slides up over it and back down */
+#player{z-index:5;background:#000}
+#player.on{animation:viewUp .44s var(--out)}
+#player.leaving{animation:viewDown .32s var(--in) forwards;pointer-events:none}
+@keyframes viewUp{from{transform:translateY(100%)}}
+@keyframes viewDown{to{transform:translateY(100%)}}
+/* player bars: higher top bar, smaller play button, bigger bottom bar that sits higher; they ease in instead of popping */
+.chrome{transition:opacity .28s ease}
+.ptop{top:max(8px,calc(var(--st) - 7px));transform:translateY(-10px);transition:transform .36s var(--out)}
+.bigp{top:46%;width:82px;height:82px;margin:-41px 0 0 -41px;transform:scale(.86)}.bigp svg{width:63px;height:63px}
+.bigp:active{transform:scale(.9)}
+.bdock{padding:16px 14px calc(var(--sb) + 20px);transform:translateY(12px);transition:transform .36s var(--out)}
+.chrome.show .ptop,.chrome.show .bdock{transform:none}.chrome.show .bigp{transform:none;transition:transform .36s var(--out)}.chrome.show .bigp:active{transform:scale(.92)}
+.bdock .t{font-size:15px;gap:12px}
+.trk{height:7px;border-radius:4px}.trk .fill{border-radius:4px}.trk .mk{top:-5px;height:17px}
+.trk .thumb{width:24px;height:24px;margin:-12px 0 0 -12px}.trk .thumb svg{width:24px;height:24px}
+.rw{margin-top:12px}.rw .i{width:56px;height:48px}.rw .i .ic{width:28px;height:28px}.ang{font-size:15.5px}
+.boostrow,.pmenu{bottom:calc(var(--sb) + 127px);animation:pop .28s var(--out);transform-origin:85% 100%}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.96)}}
+.ptoast,.unlock{animation:fadeIn .22s ease}
+/* sheets, dim and toasts come and go instead of appearing */
+.msheet{animation:up .44s cubic-bezier(.25,1.1,.4,1)}
+.msheet.out{animation:down .28s var(--in) forwards;pointer-events:none}
+@keyframes down{to{transform:translateY(100%)}}
+.dim{animation:fadeIn .3s ease}.dim.out{animation:fadeOut .28s ease forwards;pointer-events:none}
+@keyframes fadeIn{from{opacity:0}}@keyframes fadeOut{to{opacity:0}}
+.toast2{animation:rise .36s var(--out)}.toast2.out{animation:fadeOut .25s ease forwards;pointer-events:none}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+.act{animation:up .36s var(--out)}.fab{animation:rise .32s var(--out)}
+#vScroll,#dScroll,.catch{animation:fadeIn .26s ease}
+.chk{transition:background-color .2s ease,border-color .2s ease}.v.sel .th{transition:outline-color .2s ease}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.unlock:active{transform:translateX(-50%) scale(.96)}   /* keeps its centring while pressed, or the finger would slide off it */

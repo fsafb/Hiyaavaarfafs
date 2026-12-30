@@ -13,7 +13,7 @@
   };
 
   let queue = [], qi = 0, isOpen = false;
-  let rot = load('rot', 'auto'), fit = load('fit', 'auto'), skipAhead = +load('skip', '10'), startSound = load('startsound', 'keep');
+  let rot = load('rot', 'auto'), fit = load('fit', 'fit'), skipAhead = +load('skip', '10'), startSound = load('startsound', 'keep');
   let boost = parseFloat(load('boost', '2')); if (isNaN(boost)) boost = 2;
   let mixOn = load('mix', 'false') === 'true';
   let speed = 1, locked = false, clean = false, dragging = false, shown = false, lastT = 0, pinned = false;
@@ -288,9 +288,9 @@
   }
   function close() {
     isOpen = false; clearTimeout(hideTimer);
-    video.pause(); video.removeAttribute('src'); video.load();
+    video.pause();
     Native.call('bars', { hidden: false });
-    UI.closeSheets(); UI.showView('videos');
+    UI.closeSheets(); UI.showView('videos', () => { video.removeAttribute('src'); video.load(); });   // the last picture stays while it slides away
   }
 
   // only for the automatic tests: how loud the sound is after the boost (0 = silence)
