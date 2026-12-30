@@ -87,7 +87,7 @@
           b.querySelector('small').textContent = detail(r.o);
           b.onclick = () => { UI.closeSheets(); start(r); };
         });
-        UI.openSheet('qSheet');
+        $('qTitle').textContent = 'Choose quality'; UI.openSheet('qSheet');
       }
     } catch (e) {
       if (e.message === 'no video') say('bad', 'No video in this post', 'Check the link, or try another post.');
@@ -114,14 +114,14 @@
     const job = { id: 'd' + Date.now() + '-' + (++seq), name: r.name, thumb: r.v.thumb, url: r.o.url, source: r.source, state: 'loading', received: 0, total: r.o.bytes || 0, reason: '' };
     jobs.set(job.id, job); draw();
     $('xUrl').value = ''; say('ok', 'Download started', job.name);
-    Native.call('download', { id: job.id, url: job.url, name: job.name, source: job.source });
+    send(job);
   }
   function draw() {
     const list = [...jobs.values()];
-    $('tabs').children[1].textContent = 'Downloading' + (list.length ? ' ' + list.length : '');
+    $('tabs').children[1].textContent = 'Downloading' + (list.length ? ' ' + list.length : ''); $('bDown').classList.toggle('dot', list.length > 0);
     $('dlList').hidden = !list.length; $('dlNone').hidden = !!list.length;
     $('dlList').innerHTML = list.map(j => '<div class="dl' + (j.state === 'failed' ? ' bad' : '') + '"><div class="th2"></div><div class="g"><b></b><span class="m"><i style="width:' +
-      (j.total ? Math.min(100, j.received / j.total * 100) : 0) + '%"></i></span><small></small></div>' +
+      (j.parts ? j.part / j.parts * 100 : j.total ? Math.min(100, j.received / j.total * 100) : 0) + '%"></i></span><small></small></div>' +
       (j.state === 'failed' ? '<button class="btn sm" data-a="retry">' + I('retry', 's') + 'Retry</button><button class="btn sm sq" data-a="drop" aria-label="Remove">' + I('x', 's') + '</button>'
                             : '<button class="btn sm sq" data-a="stop" aria-label="Stop">' + I('x', 's') + '</button>') + '</div>').join('');
     $('dlList').querySelectorAll('.dl').forEach((row, k) => {
@@ -129,17 +129,18 @@
       row.querySelector('b').textContent = j.name;
       if (/^https:\/\//.test(j.thumb)) row.querySelector('.th2').style.backgroundImage = 'url("' + encodeURI(j.thumb) + '")';
       row.querySelector('small').textContent = j.state === 'failed' ? 'Stopped · ' + j.reason
+        : j.parts ? 'Part ' + j.part + ' of ' + j.parts + (j.received ? ' · ' + mb(j.received) : '')
         : j.received ? mb(j.received) + (j.total ? ' of ' + mb(j.total) : '') : 'Starting…';
       row.querySelectorAll('button').forEach(b => b.onclick = () => {
         if (b.dataset.a === 'stop') Native.call('cancelDownload', { id: j.id });
         else if (b.dataset.a === 'drop') { jobs.delete(j.id); draw(); }
-        else { j.state = 'loading'; j.received = 0; j.reason = ''; draw(); Native.call('download', { id: j.id, url: j.url, name: j.name, source: j.source }); }
+        else { j.state = 'loading'; j.received = 0; j.reason = ''; draw(); send(j); }
       });
     });
   }
   Native.on('download', d => {
     const j = jobs.get(d.id); if (!j) return;
-    if (d.state === 'loading') { j.received = d.received; if (d.total > 0) j.total = d.total; }
+    if (d.state === 'loading') { j.received = d.received; if (d.total > 0) j.total = d.total; if (d.parts) { j.parts = d.parts; j.part = d.part; } }
     else if (d.state === 'done') { jobs.delete(j.id); UI.toast('Saved: ' + j.name); }
     else if (d.state === 'cancelled') jobs.delete(j.id);
     else { j.state = 'failed'; j.reason = d.reason || 'something went wrong'; }
@@ -153,16 +154,54 @@
   async function checkClipboard() {
     const r = await Native.call('clipboardHasLink');           // only asks IF there is a link; iOS shows no prompt for that
     change = r && r.has ? r.change : null;
-    $('catch').hidden = !(r && r.has && String(r.change) !== seen());
+    $('catch').hidden = !(r && r.has && String(r.change) !== seen() && Store.get('catchOn', 'on') === 'on');
   }
   $('catchX').onclick = () => { setSeen(change); $('catch').hidden = true; };
   $('catchGet').onclick = async () => {
     setSeen(change); $('catch').hidden = true;
     const r = await Native.call('clipboard'), text = (r && r.text || '').trim();
-    if (parsePost(text)) { UI.setTab('dl'); get(text); } else UI.toast('That link isn\'t a post on X.');
+    if (parsePost(text)) { UI.openPage('videos'); UI.setTab('dl'); get(text); } else UI.toast('That link isn\'t a post on X.');
   };
   Native.on('active', checkClipboard);
   checkClipboard();
 
-  window.Downloads = { get, paste, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs } };
+  // ---------- videos found on a website ----------
+  // Asks which one (if the page has several) and, for videos that come in pieces, which quality.
+  function pick(title, rows) {
+    return new Promise(done => {
+      if (rows.length === 1) { done(rows[0].value); return; }
+      $('qWarn').hidden = true; $('qList').innerHTML = rows.map(() => '<button class="opt"><span class="g"><span></span><small></small></span>' + I('chev', 's') + '</button>').join('');
+      $('qList').querySelectorAll('.opt').forEach((b, k) => {
+        b.querySelector('.g span').textContent = rows[k].label; b.querySelector('small').textContent = rows[k].small || ''; b.querySelector('small').hidden = !rows[k].small;
+        b.onclick = () => { UI.closeSheets(); done(rows[k].value); };
+      });
+      $('qTitle').textContent = title; UI.openSheet('qSheet');
+    });
+  }
+  const mins = d => d ? (d >= 3600 ? Math.floor(d / 3600) + ' h ' : '') + Math.max(1, Math.round(d % 3600 / 60)) + ' min' : '';
+  async function fromSite(videos, page) {
+    if (!videos.length) return;
+    const v = await pick('Which video?', videos.map((x, i) => ({ value: x, label: 'Video ' + (i + 1) + (x.h ? ' · ' + Math.min(x.w, x.h) + 'p' : ''), small: [x.w && x.h ? x.w + '×' + x.h : '', mins(x.d)].filter(Boolean).join(' · ') })));
+    const name = (v.title || page.title || page.host || 'video').replace(/\s+/g, ' ').trim().slice(0, 60) || 'video';
+    const pieces = /\.m3u8(\?|#|$)/i.test(v.src);
+    let url = v.src, audio = '';
+    if (pieces) {
+      UI.toast('Looking at the video…', null, 15000);
+      const info = await Native.call('hlsInfo', { url: v.src, referer: v.page || page.url });
+      if (!info || info.error) { UI.toast(info && info.error || 'This video can\'t be saved.'); return; }
+      $('toast').hidden = true;
+      const kinds = (info.variants || []).slice().sort((a, b) => (b.h - a.h) || (b.bandwidth - a.bandwidth));
+      if (kinds.length) {
+        const k = await pick('Choose quality', kinds.map(k => ({ value: k, label: k.h ? Math.min(k.w, k.h) + 'p' : 'Quality ' + Math.round(k.bandwidth / 1000) + ' kbit', small: [k.w && k.h ? k.w + '×' + k.h : '', k.bandwidth && info.duration ? 'up to ' + mb(k.bandwidth * info.duration / 8) : ''].filter(Boolean).join(' · ') })));
+        url = k.url; audio = k.audio || '';                    // some websites keep the sound as a list of its own
+      }
+    }
+    const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: '', url, source: 'web:' + (v.page || page.url), state: 'loading', received: 0, total: 0, reason: '', referer: v.page || page.url, pieces, audio };
+    jobs.set(job.id, job); draw();
+    UI.toast('Download started: ' + name);
+    send(job);
+  }
+  const send = j => Native.call('download', { id: j.id, url: j.url, name: j.name, source: j.source, referer: j.referer || '', pieces: !!j.pieces, audio: j.audio || '' });
+
+  window.Downloads = { get, paste, fromSite, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs } };
 })();

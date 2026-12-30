@@ -17,21 +17,66 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         var saved = false
     }
 
-    private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral       // cookies a website handed over stay in memory only
+        config.httpCookieAcceptPolicy = .always
+        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+    }()
     private var jobs: [Int: Job] = [:]                       // by the session's task number
     private var tasks: [String: URLSessionDownloadTask] = [:]
+    private var pieces: [String: PieceJob] = [:]             // videos that come as many small pieces
+    private var waiting: Set<String> = []                    // asked for, but the cookies of the tab are still being fetched
+    private var dropped: Set<String> = []                    // stopped by the user in that short moment
 
-    func start(id: String, url: URL, name: String, source: String?) {
+    /// A download is on its way; "start" follows as soon as the tab's cookies are known.
+    func announce(_ id: String) {
+        waiting.insert(id)
+    }
+
+    private func mayStart(_ id: String) -> Bool {
+        waiting.remove(id)
+        guard dropped.remove(id) != nil else { return true }
+        onEvent?(["id": id, "state": "cancelled"])
+        return false
+    }
+
+    /// A video that is one file. "headers" and "cookies" make the request look like the page that showed the video.
+    func start(id: String, url: URL, name: String, source: String?, headers: [String: String] = [:], cookies: [HTTPCookie] = []) {
+        guard mayStart(id) else { return }
         let known = ["mp4", "mov", "m4v"]
         let ext = known.contains(url.pathExtension.lowercased()) ? url.pathExtension.lowercased() : "mp4"
-        let task = session.downloadTask(with: url)
+        var request = URLRequest(url: url)
+        headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
+        if !cookies.isEmpty, let jar = session.configuration.httpCookieStorage {
+            jar.removeCookies(since: .distantPast)           // only the cookies of the tab this download came from
+            cookies.forEach { jar.setCookie($0) }
+        }
+        let task = session.downloadTask(with: request)
         jobs[task.taskIdentifier] = Job(id: id, name: name, source: source, ext: ext)
         tasks[id] = task
         task.resume()
     }
 
+    /// A video that comes in pieces (HLS), with the sound as a second list if the website keeps it apart.
+    func startPieces(id: String, video: URL, audio: URL?, name: String, source: String?, headers: [String: String], cookies: [HTTPCookie]) {
+        guard mayStart(id) else { return }
+        let job = PieceJob(id: id, video: video, audio: audio, headers: headers, cookies: cookies, name: name, source: source) { [weak self] event in
+            if event["state"] as? String != "loading" { self?.pieces[id] = nil }
+            self?.onEvent?(event)
+        }
+        pieces[id] = job
+        job.start()
+    }
+
     func cancel(_ id: String) {
+        if waiting.contains(id) { dropped.insert(id) }
         tasks[id]?.cancel()
+        pieces[id]?.cancel()
+    }
+
+    static func reason(for code: URLError.Code) -> String {
+        let offline: [URLError.Code] = [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost, .dataNotAllowed]
+        return offline.contains(code) ? "no internet" : "connection problem"
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
@@ -49,6 +94,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
         if !(200..<300).contains(status) {
             job.problem = "the server said no (\(status))"   // an error page, not a video
+        } else if downloadTask.response?.mimeType?.hasPrefix("text/") == true {
+            job.problem = "the website sent a page instead of the video"
         } else if let stashed = VideoStore.shared.stash(location, move: true, name: job.name, ext: job.ext) {
             // the temporary file is gone when this method returns, so it was taken over right here
             VideoStore.shared.register(stashed, source: job.source)
@@ -68,10 +115,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             onEvent?(["id": job.id, "state": "cancelled"])
         } else {
             var reason = job.problem ?? "something went wrong"
-            if let code = (error as? URLError)?.code {
-                let offline: [URLError.Code] = [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost, .dataNotAllowed]
-                reason = offline.contains(code) ? "no internet" : "connection problem"
-            }
+            if let code = (error as? URLError)?.code { reason = Downloads.reason(for: code) }
             onEvent?(["id": job.id, "state": "failed", "reason": reason])
         }
     }

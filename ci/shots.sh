@@ -27,6 +27,11 @@ xcrun simctl bootstatus "$UDID" -b > /dev/null
 echo "boot: $SECONDS s" >> "$OUT/simulator.txt"
 xcrun simctl install "$UDID" "$APP" || { echo "install failed" >> "$OUT/simulator.txt"; exit 1; }
 
+python3 ci/serve.py ci/fixtures 8777 > /dev/null 2>&1 &     # the small test website (pages, videos in pieces) for the browser checks
+SERVER=$!
+trap 'kill $SERVER 2> /dev/null' EXIT
+SITE=http://localhost:8777/
+
 DATA=""     # the app's own folder inside the simulator, known once the app is installed
 shot() {   # shot <name> <longest wait in seconds> [extra launch arguments]. The app says when the screen is up.
   local name=$1 max=$2 t0=$SECONDS ready=no; shift 2
@@ -56,10 +61,19 @@ shot x-live 60 -uitest                          # after the self-test, so "alrea
 shot folders 60 -uitest                         # from here on the screens really change the saved videos
 shot trash 60 -uitest
 shot deleted 60 -uitest
+shot b-start 60 -uitest                         # the browser: start page first, then a real page from the test website
+for s in b-web b-small b-menu b-search; do
+  shot "$s" 60 -uitest -site "${SITE}page.html"
+done
+shot selftest-web 480 -uitest -site "$SITE"     # compiling the big blocking lists for the first time takes a while
+for s in b-tabs b-settings b-history; do
+  shot "$s" 60 -uitest -site "${SITE}tapped.html"
+done
 
 DATA=$(xcrun simctl get_app_container "$UDID" $ID data)
 cp "$DATA/Library/Caches/selftest.txt" "$OUT/selftest.txt" 2>/dev/null || echo "FAIL the self-test wrote no result" > "$OUT/selftest.txt"
+cp "$DATA/Library/Caches/selftest-web.txt" "$OUT/selftest-web.txt" 2>/dev/null || echo "FAIL the browser self-test wrote no result" > "$OUT/selftest-web.txt"
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1
-cat "$OUT/selftest.txt"
+cat "$OUT/selftest.txt" "$OUT/selftest-web.txt"
 cp "$DATA/Library/Caches/problem.txt" "$OUT/problem.txt" 2> /dev/null && cat "$OUT/problem.txt"
-if grep -q "^FAIL" "$OUT/selftest.txt" || grep -q "ready no" "$OUT/simulator.txt"; then exit 1; fi
+if grep -q "^FAIL" "$OUT/selftest.txt" "$OUT/selftest-web.txt" || grep -q "ready no" "$OUT/simulator.txt"; then exit 1; fi

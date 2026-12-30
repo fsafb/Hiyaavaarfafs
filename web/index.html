@@ -8,8 +8,85 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<!-- ============ Videos (home until the browser exists) ============ -->
-<main id="videos" class="view on">
+<!-- ============ Browser: the start page, and the bars around a website ============ -->
+<main id="start" class="view on">
+  <header class="hd">
+    <div class="word">hiyaa</div>
+    <div class="row"><button class="btn sq" id="crownBtn" aria-label="Premium" hidden></button><button class="btn sq" id="gearBtn" aria-label="Settings"></button></div>
+  </header>
+  <div class="pad scroll" id="sScroll">
+    <div class="hero" id="hero"></div>
+    <button class="card cont" id="cont" hidden>
+      <span class="cth" id="contTh"></span>
+      <span class="g"><small>CONTINUE</small><b id="contName"></b><small id="contInfo"></small></span>
+      <span class="btn acc sq" id="contPlay"></span>
+    </button>
+    <div class="card catch" id="catch" hidden>
+      <div class="g"><b>You copied a link</b><small>Download the video from it?</small></div>
+      <button class="btn acc sm" id="catchGet">Download</button>
+      <button class="btn sm sq" id="catchX" aria-label="Dismiss"></button>
+    </div>
+    <div class="sech"><b>Your sites</b><button class="lnk" id="sitesEdit">Edit</button></div>
+    <div class="tiles" id="sites"></div>
+  </div>
+</main>
+<div id="web" hidden>
+  <div class="wtop" id="wtop"><i id="wprog"></i></div>
+  <div class="werr" id="werr" hidden>
+    <div id="werrBunny"></div><h2>This page didn't open</h2><p id="werrText"></p>
+    <button class="btn acc tall" id="werrRetry">Try again</button>
+  </div>
+  <button class="btn acc vfab" id="vidFab" hidden></button>
+</div>
+<nav class="bbar" id="bbar">
+  <button class="mini" id="bMini" aria-label="Show the bar"></button>
+  <div class="full">
+    <div class="addr">
+      <button class="apill" id="addr"><span class="lead" id="addrLead"></span><span class="g" id="addrText"></span></button>
+      <button class="i" id="addrBtn" aria-label="Reload" hidden></button>
+    </div>
+    <div class="brow">
+      <button class="i" id="bBack" aria-label="Back"></button>
+      <button class="i" id="bHome" aria-label="Start page"></button>
+      <button class="i" id="bMenu" aria-label="Menu"></button>
+      <button class="i" id="bDown" aria-label="Videos and downloads"></button>
+      <button class="i" id="bTabs" aria-label="Tabs"><span class="tcount" id="tabCount">1</span></button>
+    </div>
+  </div>
+</nav>
+
+<!-- ============ Search: typing an address happens at the top, where the keyboard can't cover it ============ -->
+<main id="searchPage" class="page fade">
+  <div class="srow">
+    <div class="addr grow"><span class="lead" id="searchLead"></span><input id="searchInput" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search or type a link" aria-label="Search or address"><button class="i" id="searchClear" aria-label="Clear" hidden></button></div>
+    <button class="lnk" id="searchCancel">Cancel</button>
+  </div>
+  <div class="pad scroll"><div class="card" id="searchList" hidden></div></div>
+</main>
+
+<!-- ============ Tabs ============ -->
+<main id="tabsPage" class="page">
+  <header class="hd"><h1 id="tabsTitle">Tabs</h1></header>
+  <div class="pad"><div class="addr"><span class="lead" id="tabsLead"></span><input id="tabSearch" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search tabs" aria-label="Search tabs"></div></div>
+  <div class="pad scroll" id="tabScroll"><div class="tabgrid" id="tabGrid"></div><p class="none" id="tabNone" hidden></p></div>
+  <div class="tkind"><div class="seg" id="tabKind"><button data-v="n" class="on">Tabs</button><button data-v="p">Private</button></div></div>
+  <div class="tfoot"><button class="lnk red" id="tabsCloseAll">Close all</button><button class="btn acc sq big" id="tabNew" aria-label="New tab"></button><button class="lnk" id="tabsDone">Done</button></div>
+</main>
+
+<!-- ============ History ============ -->
+<main id="historyPage" class="page">
+  <header class="hd"><div class="row ttl"><button class="btn sq" data-back="historyPage" aria-label="Back"></button><h1>History</h1></div><button class="btn sm red" id="histClear">Clear</button></header>
+  <div class="pad scroll"><div class="card" id="histList" hidden></div><p class="none" id="histNone">Nothing here yet. Pages you visit show up in this list.</p></div>
+</main>
+
+<!-- ============ Settings ============ -->
+<main id="settingsPage" class="page">
+  <header class="hd"><div class="row ttl"><button class="btn sq" data-back="settingsPage" aria-label="Back"></button><h1>Settings</h1></div></header>
+  <div class="pad scroll" id="setBody"></div>
+</main>
+
+<!-- ============ Videos ============ -->
+<main id="videos" class="page">
   <header class="hd">
     <div class="row ttl"><button class="btn sq" id="vBack" aria-label="Back" hidden></button><h1 id="vTitle">Videos</h1></div>
     <div class="row" id="vActions">
@@ -23,11 +100,6 @@
   </header>
   <div class="pad" id="tabsWrap"><div class="seg full tabs" id="tabs"><button data-v="list" class="on">Videos</button><button data-v="dl">Downloading</button></div></div>
   <div class="pad scroll" id="vScroll">
-    <div class="card catch" id="catch" hidden>
-      <div class="g"><b>You copied a link</b><small>Download the video from it?</small></div>
-      <button class="btn acc sm" id="catchGet">Download</button>
-      <button class="btn sm sq" id="catchX" aria-label="Dismiss"></button>
-    </div>
     <div class="card stor" id="stor"><span id="storText"></span><span class="m"><i id="storBar"></i></span></div>
     <button class="card catch" id="trash" hidden>
       <span class="g"><b id="trashText"></b><small>Deleted videos stay for 30 days. Tap to look inside.</small></span>
@@ -120,7 +192,7 @@
   <button class="txtbtn" data-a="cancel">Cancel</button>
 </section>
 <section class="msheet" id="qSheet" hidden>
-  <div class="grab"></div><h2>Choose quality</h2>
+  <div class="grab"></div><h2 id="qTitle">Choose quality</h2>
   <p class="warn" id="qWarn" hidden>You already saved this one. Picking a quality saves it again.</p>
   <div class="card" id="qList"></div>
   <button class="txtbtn" data-a="cancel">Cancel</button>
@@ -130,6 +202,12 @@
   <p class="warn" id="cText"></p>
   <button class="btn red tall wide" id="cYes"></button>
   <button class="txtbtn" data-a="cancel">Cancel</button>
+</section>
+<section class="msheet" id="menuSheet" hidden>
+  <div class="grab"></div>
+  <button class="card adrow" id="adRow"><span class="lead" id="adLead"></span><span class="g"><b>Ad block</b><small id="adText"></small></span><span class="sw" id="adSw"></span></button>
+  <div class="mgrid" id="menuGrid"></div>
+  <div class="card" id="menuList"></div>
 </section>
 <section class="msheet" id="itemSheet" hidden>
   <div class="grab"></div><h2 class="one" id="itemTitle"></h2>
@@ -141,8 +219,8 @@
   <div class="card" id="moveList"></div>
   <button class="txtbtn" data-a="cancel">Cancel</button>
 </section>
-<section class="msheet" id="askSheet" hidden>
-  <div class="grab"></div><h2 id="askTitle"></h2>
+<section class="msheet high" id="askSheet" hidden>
+  <h2 id="askTitle"></h2>
   <input id="askInput" type="text" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-labelledby="askTitle">
   <button class="btn acc tall wide" id="askOk"></button>
   <button class="txtbtn" data-a="cancel">Cancel</button>
@@ -181,6 +259,8 @@
 <script src="core.js"></script>
 <script src="player.js"></script>
 <script src="app.js"></script>
+<script src="browser.js"></script>
 <script src="downloads.js"></script>
+<script src="selftest.js"></script>
 </body>
 </html>

@@ -3,14 +3,27 @@ import WebKit
 import PhotosUI
 import UniformTypeIdentifiers
 
-/// The one screen of the app: a web view that shows the pages from the "web" folder
-/// and answers their requests (list videos, add, share, delete …).
+/// The app's own pages (the "shell") are see-through where a website shows, and let touches fall through there.
+final class ShellWebView: WKWebView {
+    var hole: CGRect?                    // where the website underneath gets the touches
+    var solids: [CGRect] = []            // buttons the shell draws inside that area keep their touches
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if let hole = hole, hole.contains(point), !solids.contains(where: { $0.contains(point) }) { return nil }
+        return super.hitTest(point, with: event)
+    }
+}
+
+/// The one screen of the app: the shell web view that shows the pages from the "web" folder
+/// and answers their requests (list videos, add, share, delete …), with the website tabs underneath it.
 /// Pages and videos are plain local files, so iOS plays a video straight from disk, however big it is.
 final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate,
                                UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
     static let background = UIColor(red: 0.071, green: 0.051, blue: 0.063, alpha: 1)
 
-    private var webView: WKWebView!
+    private var webView: ShellWebView!
+    private let pages = UIView()             // the website tabs live in here, under the shell
+    private var browser: Browser!
     private var pendingPick: Int?            // the "add video" request that is waiting for the picker
     private var barsHidden = false
 
@@ -29,11 +42,16 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "hiyaa")
 
-        webView = WKWebView(frame: view.bounds, configuration: config)
+        pages.frame = view.bounds
+        pages.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(pages)
+        browser = Browser(host: self, container: pages)
+
+        webView = ShellWebView(frame: view.bounds, configuration: config)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.isOpaque = false
-        webView.backgroundColor = Self.background
-        webView.scrollView.backgroundColor = Self.background
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.bounces = false
         webView.scrollView.isScrollEnabled = false          // the pages scroll inside themselves
@@ -72,6 +90,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
             start += " window.__screen = '\(args[i + 1])';"
+        }
+        if let i = args.firstIndex(of: "-site"), i + 1 < args.count, URL(string: args[i + 1]) != nil, !args[i + 1].contains("'"), !args[i + 1].contains("\\") {
+            start += " window.__site = '\(args[i + 1])';"       // the test website of the automatic build
         }
         let scripts = webView.configuration.userContentController
         scripts.removeAllUserScripts()
@@ -178,12 +199,32 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             picker.delegate = self
             present(picker, animated: true)
         case "download":
-            guard let jobID = args["id"] as? String, let text = args["url"] as? String, let url = URL(string: text), url.scheme == "https" else {
+            guard let jobID = args["id"] as? String, let text = args["url"] as? String, let url = URL(string: text),
+                  url.scheme == "https" || url.scheme == "http" else {
                 reply(id, ["error": "not a link that can be downloaded"])
                 break
             }
-            Downloads.shared.start(id: jobID, url: url, name: args["name"] as? String ?? "video", source: args["source"] as? String)
+            let name = args["name"] as? String ?? "video"
+            let source = args["source"] as? String
+            let pieces = args["pieces"] as? Bool == true
+            let audio = URL(string: args["audio"] as? String ?? "")
+            Downloads.shared.announce(jobID)
+            browser.downloadContext(referer: args["referer"] as? String ?? "") { headers, cookies in
+                if pieces {
+                    Downloads.shared.startPieces(id: jobID, video: url, audio: audio, name: name, source: source, headers: headers, cookies: cookies)
+                } else {
+                    Downloads.shared.start(id: jobID, url: url, name: name, source: source, headers: headers, cookies: cookies)
+                }
+            }
             reply(id, ["ok": true])
+        case "hlsInfo":                                      // a video in pieces: which qualities are there, how long is it, can it be saved
+            guard let url = URL(string: args["url"] as? String ?? ""), url.scheme == "https" || url.scheme == "http" else {
+                reply(id, ["error": "This video can't be saved."])
+                break
+            }
+            browser.downloadContext(referer: args["referer"] as? String ?? "") { [weak self] headers, cookies in
+                PieceJob.info(url, headers: headers, cookies: cookies) { self?.reply(id, $0) }
+            }
         case "cancelDownload":
             Downloads.shared.cancel(args["id"] as? String ?? "")
             reply(id, ["ok": true])
@@ -200,14 +241,27 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             NotificationCenter.default.post(name: VideoStore.didChange, object: nil)
             reply(id, ["ok": true])
         case "log":                                          // the automatic tests leave "selftest" and "ready" notes
-            note(args["name"] as? String == "ready" ? "ready" : "selftest", args["text"] as? String ?? "")
+            let name = args["name"] as? String ?? ""
+            note(["ready", "selftest-web"].contains(name) ? name : "selftest", args["text"] as? String ?? "")
             reply(id, ["ok": true])
         default:
-            reply(id, ["error": "unknown command " + cmd])
+            if !browser.handle(cmd, args, reply: { [weak self] in self?.reply(id, $0) }) {
+                reply(id, ["error": "unknown command " + cmd])
+            }
         }
     }
 
-    private func send(_ name: String, _ data: [String: Any]) {
+    func setHole(_ rect: CGRect?, solids: [CGRect]) {
+        webView.hole = rect
+        webView.solids = solids
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        browser?.layout()
+    }
+
+    func send(_ name: String, _ data: [String: Any]) {
         guard let raw = try? JSONSerialization.data(withJSONObject: data), let json = String(data: raw, encoding: .utf8) else { return }
         webView.evaluateJavaScript("window.__native && window.__native.event('\(name)', \(json))")
     }

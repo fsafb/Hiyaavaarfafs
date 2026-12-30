@@ -38,7 +38,8 @@
       const p = $('player');
       clearTimeout(leaveTimer); p.classList.remove('leaving');
       if (id === 'player') p.classList.add('on');
-      else if (p.classList.contains('on')) { p.classList.add('leaving'); leaveTimer = setTimeout(() => { p.classList.remove('on', 'leaving'); if (done) done(); }, 320); }
+      else if (p.classList.contains('on')) { p.classList.add('leaving'); leaveTimer = setTimeout(() => { p.classList.remove('on', 'leaving'); UI.onLayers(); if (done) done(); }, 320); }
+      UI.onLayers();
     },
     // Full pages (videos, tabs, settings …) slide in over the browser.
     openPage(id) { const el = $(id); clearTimeout(going.get(el)); el.classList.remove('out'); el.classList.add('on'); UI.onLayers(); },
@@ -71,7 +72,7 @@
       settle(null);
       $('askTitle').textContent = title; $('askInput').value = value || ''; $('askOk').textContent = ok;
       UI.openSheet('askSheet');
-      setTimeout(() => { $('askInput').focus(); $('askInput').select(); }, 350);
+      $('askInput').focus(); $('askInput').select();           // right away, inside the tap: only then does the iPhone bring up the keyboard
       return new Promise(r => { answer = r; });
     }
   };
@@ -88,7 +89,7 @@
   const screen = window.__screen || location.hash.slice(1);
   if ((!screen && !navigator.webdriver) || screen === 'intro') {            // not during the automatic tests, except the one that looks at it
     const el = $('intro'); $('introBunny').innerHTML = Bunny.winking(); el.hidden = false;
-    const end = () => { clearTimeout(timer); el.classList.add('out'); setTimeout(() => { el.hidden = true; }, 380); };
+    const end = () => { clearTimeout(timer); el.classList.add('out'); setTimeout(() => { el.hidden = true; UI.onLayers(); }, 380); };
     const timer = setTimeout(end, screen ? 60000 : 1500);
     el.onclick = end;
   }

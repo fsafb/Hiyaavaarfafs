@@ -1,0 +1,676 @@
+import UIKit
+import WebKit
+
+/// One open website tab.
+final class Tab {
+    let id: String
+    var url: URL?                       // the page it is on (kept for bringing the tab back later)
+    var title: String
+    let isPrivate: Bool
+    var atHome: Bool                    // showing Hiyaa's start page instead of a website
+    var webView: WKWebView?             // nil while the tab is asleep
+    var saved: Any?                     // the back/forward list of a sleeping tab
+    var lastUsed = Date()
+    var videos: [[String: Any]] = []    // videos found on the page
+    var desktop = false
+    var failed: String?                 // why the page did not load
+    var watch: [NSKeyValueObservation] = []
+
+    init(id: String = UUID().uuidString.lowercased(), url: URL?, title: String = "", isPrivate: Bool = false) {
+        self.id = id
+        self.url = url
+        self.title = title
+        self.isPrivate = isPrivate
+        self.atHome = url == nil
+    }
+
+    var host: String {
+        let h = url?.host ?? ""
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
+}
+
+/// The website side of Hiyaa: tabs, their web views, history, and what the pages may do.
+/// The bars and menus are drawn by the app's own pages (the "shell") on top; this class is told what to do through commands.
+final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewDelegate, WKScriptMessageHandler {
+    private unowned let host: WebViewController
+    private let container: UIView
+    private var tabs: [Tab] = []
+    private var active: Tab?
+    private var closed: [[String: String]] = []          // recently closed, newest first
+    private var history: [[String: Any]] = []            // newest first
+    private var privateStore: WKWebsiteDataStore?
+    private var top: CGFloat = 0, bottom: CGFloat = 0, bar: CGFloat = 0
+    private var scrolledDown = false, lastY: CGFloat = 0
+    private var announcing = false
+    private let tabsFile: URL, historyFile: URL
+    private let disk = DispatchQueue(label: "hiyaa.browser.disk")
+    let blocker = Blocker()
+
+    init(host: WebViewController, container: UIView) {
+        self.host = host
+        self.container = container
+        let base = VideoStore.shared.baseDir
+        tabsFile = base.appendingPathComponent("tabs.json")
+        historyFile = base.appendingPathComponent("history.json")
+        super.init()
+        if let data = try? Data(contentsOf: historyFile), let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            history = list
+        }
+        if setting("restore", "on") == "on", let data = try? Data(contentsOf: tabsFile),
+           let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let list = saved["tabs"] as? [[String: String]] {
+            for entry in list {
+                let url = URL(string: entry["url"] ?? "")
+                tabs.append(Tab(id: entry["id"] ?? UUID().uuidString.lowercased(), url: url, title: entry["title"] ?? ""))
+            }
+            active = tabs.first { $0.id == saved["active"] as? String }
+            closed = saved["closed"] as? [[String: String]] ?? []
+        }
+        if tabs.isEmpty { tabs.append(Tab(url: nil)) }
+        if active == nil { active = tabs.first }
+        active?.atHome = true                              // a fresh start always opens on the start page; the page is one tap on Back away
+        blocker.onReady = { [weak self] in self?.applyRules() }
+        blocker.load()
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.rest(keep: 0)
+        }
+    }
+
+    // MARK: settings (the pages keep them in AppState)
+
+    private func setting(_ key: String, _ fallback: String) -> String {
+        AppState.shared.get(key) as? String ?? fallback
+    }
+
+    private func adsOff(_ host: String) -> Bool {
+        (AppState.shared.get("adsOff") as? [String] ?? []).contains(host)
+    }
+
+    private func applyRules(_ only: Tab? = nil) {
+        for t in tabs where only == nil || t === only {
+            guard let wv = t.webView else { continue }
+            blocker.apply(to: wv.configuration.userContentController,
+                          ads: setting("adblock", "on") == "on" && !adsOff(t.host), cookies: setting("cookies", "on") == "on")
+        }
+    }
+
+    // MARK: commands from the shell. Returns false when the command is not one of the browser's.
+
+    func handle(_ cmd: String, _ args: [String: Any], reply: @escaping (Any) -> Void) -> Bool {
+        let ok: [String: Any] = ["ok": true]
+        switch cmd {
+        case "chrome":                                       // how much room the shell's bars take, and whether the website can be touched
+            top = CGFloat(args["top"] as? Double ?? 0)
+            bottom = CGFloat(args["mini"] as? Double ?? 0)
+            bar = CGFloat(args["bar"] as? Double ?? 0)
+            let solids = (args["solid"] as? [[String: Double]] ?? []).map { CGRect(x: $0["x"] ?? 0, y: $0["y"] ?? 0, width: $0["w"] ?? 0, height: $0["h"] ?? 0) }
+            host.setHole(args["pass"] as? Bool == true ? CGRect(x: 0, y: top, width: container.bounds.width, height: max(0, container.bounds.height - top - bar)) : nil,
+                         solids: solids)
+            layout()
+            reply(ok)
+        case "tabState":
+            reply(active.map(stateOf) ?? [:])
+        case "go":
+            go(args["text"] as? String ?? "")
+            reply(ok)
+        case "nav":
+            nav(args["a"] as? String ?? "")
+            reply(ok)
+        case "tabs":
+            snapshot(active) { [weak self] in reply(self?.tabList() ?? []) }
+        case "tabOpen":
+            let t = open(resolve(args["url"] as? String ?? ""), isPrivate: args["private"] as? Bool == true)
+            reply(["id": t.id])
+        case "tabSelect":
+            if let t = tabs.first(where: { $0.id == args["id"] as? String }) { select(t) }
+            reply(ok)
+        case "tabClose":
+            if let t = tabs.first(where: { $0.id == args["id"] as? String }) { close(t) }
+            reply(tabList())
+        case "tabsCloseAll":
+            let isPrivate = args["private"] as? Bool == true
+            let going = tabs.filter { $0.isPrivate == isPrivate }
+            going.forEach { close($0, quiet: true) }
+            ensureTab()
+            save()
+            announce()
+            reply(["closed": going.filter { $0.url != nil }.count])
+        case "closedList":
+            reply(closed)
+        case "closedOpen":                                   // "count" reopens the newest ones (undo of Close all), "index" one of them
+            if let n = args["count"] as? Int {
+                for _ in 0..<min(n, closed.count) { reopen(0) }
+            } else {
+                reopen(args["index"] as? Int ?? 0)
+            }
+            reply(ok)
+        case "page":
+            page(args["a"] as? String ?? "")
+            reply(ok)
+        case "history":
+            let q = (args["q"] as? String ?? "").lowercased()
+            let hits = q.isEmpty ? history : history.filter { (($0["title"] as? String ?? "") + " " + ($0["url"] as? String ?? "")).lowercased().contains(q) }
+            reply(Array(hits.prefix(args["limit"] as? Int ?? 300)))
+        case "historyClear":
+            history = []
+            closed = []
+            saveHistory()
+            save()
+            reply(ok)
+        case "siteDataClear":
+            let store = WKWebsiteDataStore.default()
+            store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { reply(ok) }
+        case "rulesChanged":                                 // a blocking switch was flipped
+            applyRules()
+            active?.webView?.reload()
+            reply(ok)
+        case "pageProbe":                                    // only for the automatic tests: ask the page in the current tab something
+            guard CommandLine.arguments.contains("-uitest"), let wv = active?.webView else { reply(["value": NSNull()]); break }
+            wv.evaluateJavaScript(args["js"] as? String ?? "") { value, _ in
+                var plain: Any = NSNull()
+                if let value = value, value is String || value is NSNumber { plain = value }
+                reply(["value": plain])
+            }
+        case "rulesStatus":
+            reply(["lists": blocker.report, "ready": blocker.ready])
+        default:
+            return false
+        }
+        return true
+    }
+
+    // MARK: tabs
+
+    private func ensureTab() {
+        if !tabs.contains(where: { !$0.isPrivate }) { tabs.append(Tab(url: nil)) }
+        if active == nil || !tabs.contains(where: { $0 === active }) { active = tabs.first { !$0.isPrivate } ?? tabs.first }
+        if let t = active { show(t) }
+    }
+
+    @discardableResult
+    private func open(_ url: URL?, isPrivate: Bool) -> Tab {
+        let t = Tab(url: url, isPrivate: isPrivate)
+        if let i = tabs.firstIndex(where: { $0 === active }) { tabs.insert(t, at: i + 1) } else { tabs.append(t) }
+        select(t)
+        return t
+    }
+
+    private func select(_ t: Tab) {
+        active = t
+        t.lastUsed = Date()
+        if !t.atHome, let url = t.url {
+            let fresh = t.webView == nil && t.saved == nil
+            let wv = wake(t)
+            if fresh { wv.load(URLRequest(url: url)) }
+        }
+        show(t)
+        rest(keep: 4)
+        save()
+    }
+
+    private func close(_ t: Tab, quiet: Bool = false) {
+        if !t.isPrivate, let url = t.url {
+            closed.insert(["url": url.absoluteString, "title": t.title], at: 0)
+            closed = Array(closed.prefix(15))
+        }
+        putToSleep(t)
+        t.saved = nil
+        try? FileManager.default.removeItem(at: shotFile(t))
+        let i = tabs.firstIndex { $0 === t } ?? 0
+        tabs.removeAll { $0 === t }
+        if !tabs.contains(where: { $0.isPrivate }) { privateStore = nil }       // the last private tab takes its cookies with it
+        if quiet { return }
+        if active === t {
+            let same = tabs.filter { $0.isPrivate == t.isPrivate }
+            active = same.isEmpty ? nil : tabs[min(i, tabs.count - 1)]
+            if let next = active, next.isPrivate != t.isPrivate { active = same.first }
+        }
+        ensureTab()
+        save()
+        announce()
+    }
+
+    private func reopen(_ index: Int) {
+        guard closed.indices.contains(index) else { return }
+        let entry = closed.remove(at: index)
+        let t = open(URL(string: entry["url"] ?? ""), isPrivate: false)
+        t.title = entry["title"] ?? ""
+    }
+
+    /// Makes the tab's web view (again) if it was asleep.
+    private func wake(_ t: Tab) -> WKWebView {
+        if let wv = t.webView { return wv }
+        let config = WKWebViewConfiguration()
+        if t.isPrivate {
+            if privateStore == nil { privateStore = .nonPersistent() }
+            config.websiteDataStore = privateStore!
+        }
+        config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = false
+        config.mediaTypesRequiringUserActionForPlayback = setting("autoplay", "off") == "on" ? .all : []
+        config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"     // websites then treat Hiyaa like Safari
+        let scripts = config.userContentController
+        scripts.addUserScript(WKUserScript(source: Browser.pageScript("finder"), injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
+        if setting("cookies", "on") == "on" {
+            scripts.addUserScript(WKUserScript(source: Browser.pageScript("cookies"), injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        }
+        if setting("webmix", "off") == "on" {
+            scripts.addUserScript(WKUserScript(source: "try { navigator.audioSession.type = 'ambient'; } catch (e) {}", injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
+        scripts.add(self, contentWorld: .defaultClient, name: "hiyaaPage")
+
+        let wv = WKWebView(frame: pageFrame(), configuration: config)
+        wv.navigationDelegate = self
+        wv.uiDelegate = self
+        wv.scrollView.delegate = self
+        wv.allowsBackForwardNavigationGestures = true
+        wv.isFindInteractionEnabled = true
+        wv.isOpaque = false
+        wv.backgroundColor = .white
+        wv.isHidden = true
+        container.addSubview(wv)
+        t.webView = wv
+        t.watch = [
+            wv.observe(\.title) { [weak self, weak t] wv, _ in if let title = wv.title, !title.isEmpty { t?.title = title }; self?.announce() },
+            wv.observe(\.url) { [weak self, weak t] wv, _ in if let url = wv.url, url.scheme != "about" { t?.url = url }; self?.announce() },
+            wv.observe(\.isLoading) { [weak self] _, _ in self?.announce() },
+            wv.observe(\.estimatedProgress) { [weak self] _, _ in self?.announce() },
+            wv.observe(\.canGoBack) { [weak self] _, _ in self?.announce() }
+        ]
+        blocker.apply(to: scripts, ads: setting("adblock", "on") == "on" && !adsOff(t.host), cookies: setting("cookies", "on") == "on")
+        if let saved = t.saved {
+            wv.interactionState = saved                      // brings back the page and its back/forward list
+            t.saved = nil
+        }
+        return wv
+    }
+
+    private func putToSleep(_ t: Tab) {
+        guard let wv = t.webView else { return }
+        t.saved = wv.interactionState
+        t.watch = []
+        wv.configuration.userContentController.removeScriptMessageHandler(forName: "hiyaaPage", contentWorld: .defaultClient)
+        wv.stopLoading()
+        wv.removeFromSuperview()
+        t.webView = nil
+    }
+
+    /// Puts tabs to sleep so only the current one and the few used last keep a live web view.
+    private func rest(keep: Int) {
+        let live = tabs.filter { $0.webView != nil && $0 !== active }.sorted { $0.lastUsed > $1.lastUsed }
+        for t in live.dropFirst(keep) { putToSleep(t) }
+    }
+
+    private func show(_ t: Tab) {
+        for other in tabs { other.webView?.isHidden = !(other === t && !t.atHome) }
+        if let wv = t.webView, !t.atHome { container.bringSubviewToFront(wv) }
+        scrolledDown = false
+        layout()
+        announce()
+    }
+
+    private func pageFrame() -> CGRect {
+        CGRect(x: 0, y: top, width: container.bounds.width, height: max(0, container.bounds.height - top - bottom))
+    }
+
+    /// The website sits between the status bar and the small form of the bottom bar; the full bar lies over its lower edge.
+    func layout() {
+        guard let wv = active?.webView else { return }
+        wv.frame = pageFrame()
+        let extra = max(0, bar - bottom)
+        wv.scrollView.contentInset.bottom = extra
+        wv.scrollView.verticalScrollIndicatorInsets.bottom = extra
+    }
+
+    private func shotFile(_ t: Tab) -> URL {
+        VideoStore.shared.thumbsDir.appendingPathComponent("tab-" + t.id + ".jpg")
+    }
+
+    private func snapshot(_ t: Tab?, done: @escaping () -> Void) {
+        guard let t = t, let wv = t.webView, !t.atHome, !wv.isHidden else { done(); return }
+        let options = WKSnapshotConfiguration()
+        options.snapshotWidth = 360
+        let file = shotFile(t)
+        wv.takeSnapshot(with: options) { image, _ in
+            if let data = image?.jpegData(compressionQuality: 0.6) { try? data.write(to: file, options: .atomic) }
+            done()
+        }
+    }
+
+    private func tabList() -> [[String: Any]] {
+        tabs.map { t -> [String: Any] in
+            let file = shotFile(t)
+            let has = !t.atHome && FileManager.default.fileExists(atPath: file.path)
+            return ["id": t.id, "title": t.title, "host": t.host, "url": t.url?.absoluteString ?? "", "home": t.atHome, "private": t.isPrivate,
+                    "active": t === active, "thumb": has ? file.absoluteString + "?t=" + String(Int(t.lastUsed.timeIntervalSince1970)) : ""]
+        }
+    }
+
+    private func stateOf(_ t: Tab) -> [String: Any] {
+        let wv = t.webView
+        return ["id": t.id, "url": t.atHome ? "" : (t.url?.absoluteString ?? ""), "host": t.atHome ? "" : t.host, "title": t.atHome ? "" : t.title,
+                "home": t.atHome, "hasPage": t.url != nil, "loading": !t.atHome && (wv?.isLoading ?? false), "progress": wv?.estimatedProgress ?? 0,
+                "back": !t.atHome, "private": t.isPrivate, "videos": t.atHome ? [] : t.videos, "desktop": t.desktop, "failed": t.atHome ? "" : (t.failed ?? ""),
+                "adsOff": adsOff(t.host), "count": tabs.filter { !$0.isPrivate }.count, "privateCount": tabs.filter { $0.isPrivate }.count]
+    }
+
+    /// Tells the shell what the current tab looks like. Many changes in a row are sent as one.
+    private func announce() {
+        guard !announcing else { return }
+        announcing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self = self else { return }
+            self.announcing = false
+            if let t = self.active { self.host.send("tab", self.stateOf(t)) }
+        }
+    }
+
+    private func save() {
+        let list = tabs.filter { !$0.isPrivate }.map { ["id": $0.id, "url": $0.url?.absoluteString ?? "", "title": $0.title] }
+        let all: [String: Any] = ["tabs": list, "active": active?.id ?? "", "closed": closed]
+        let file = tabsFile
+        disk.async { if let data = try? JSONSerialization.data(withJSONObject: all) { try? data.write(to: file, options: .atomic) } }
+    }
+
+    private func saveHistory() {
+        let list = history, file = historyFile
+        disk.async { if let data = try? JSONSerialization.data(withJSONObject: list) { try? data.write(to: file, options: .atomic) } }
+    }
+
+    // MARK: moving around
+
+    /// What was typed becomes an address or a search.
+    private func resolve(_ text: String) -> URL? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return nil }
+        if t.lowercased().hasPrefix("http://") || t.lowercased().hasPrefix("https://") { return URL(string: t) }
+        let looksLikeAddress = !t.contains(" ") && (t.contains(".") || t.hasPrefix("localhost")) && !t.hasSuffix(".")
+        if looksLikeAddress, let url = URL(string: (t.hasPrefix("localhost") ? "http://" : "https://") + t), url.host != nil { return url }
+        let engines = ["google": "https://www.google.com/search?q=", "duckduckgo": "https://duckduckgo.com/?q=", "bing": "https://www.bing.com/search?q="]
+        let q = t.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))) ?? ""
+        return URL(string: (engines[setting("engine", "google")] ?? engines["google"]!) + q)
+    }
+
+    private func go(_ text: String) {
+        guard let t = active, let url = resolve(text) else { return }
+        t.atHome = false
+        t.failed = nil
+        t.url = url
+        wake(t).load(URLRequest(url: url))
+        show(t)
+        save()
+    }
+
+    private func nav(_ action: String) {
+        guard let t = active else { return }
+        switch action {
+        case "back":
+            if let wv = t.webView, wv.canGoBack, !t.atHome { wv.goBack() } else { home(t) }
+        case "forward":
+            t.webView?.goForward()
+        case "reload":
+            t.failed = nil
+            if let wv = t.webView, wv.url != nil { wv.reload() } else if let url = t.url { wake(t).load(URLRequest(url: url)) }
+            announce()
+        case "stop":
+            t.webView?.stopLoading()
+        case "home":
+            home(t)
+        case "page":                                         // from the start page back to the website this tab was on
+            guard let url = t.url else { return }
+            t.atHome = false
+            let fresh = t.webView == nil && t.saved == nil
+            let wv = wake(t)
+            if fresh || wv.url == nil { wv.load(URLRequest(url: url)) }
+            show(t)
+        default:
+            break
+        }
+    }
+
+    private func home(_ t: Tab) {
+        t.webView?.stopLoading()
+        t.atHome = true
+        show(t)
+        save()
+    }
+
+    private func page(_ action: String) {
+        guard let t = active, let wv = t.webView, !t.atHome else { return }
+        switch action {
+        case "desktop":
+            t.desktop.toggle()
+            wv.reloadFromOrigin()
+        case "find":
+            wv.findInteraction?.presentFindNavigator(showingReplace: false)
+        case "share":
+            guard let url = t.url else { return }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = host.view
+            host.present(sheet, animated: true)
+        case "pdf":
+            wv.createPDF { [weak self] result in
+                guard let self = self, case .success(let data) = result else { return }
+                let clean = t.title.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(separator: " ")
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent((clean.isEmpty ? "page" : String(clean.prefix(60))) + ".pdf")
+                guard (try? data.write(to: file, options: .atomic)) != nil else { return }
+                let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+                sheet.popoverPresentationController?.sourceView = self.host.view
+                self.host.present(sheet, animated: true)
+            }
+        default:
+            break
+        }
+    }
+
+    private func tab(for webView: WKWebView?) -> Tab? {
+        tabs.first { $0.webView === webView }
+    }
+
+    /// What a download of a video found on a page has to send along so the server treats it like that page: where it comes from,
+    /// which browser asks, and the cookies of the current tab. Empty for links that were pasted (no page behind them).
+    func downloadContext(referer: String, done: @escaping ([String: String], [HTTPCookie]) -> Void) {
+        guard !referer.isEmpty else { done([:], []); return }
+        let system = UIDevice.current.systemVersion.replacingOccurrences(of: ".", with: "_")
+        let agent = "Mozilla/5.0 (iPhone; CPU iPhone OS \(system) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        let store = active?.webView?.configuration.websiteDataStore ?? WKWebsiteDataStore.default()
+        store.httpCookieStore.getAllCookies { cookies in
+            done(["Referer": referer, "User-Agent": agent], cookies)
+        }
+    }
+
+    // MARK: what websites may do
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        guard let t = tab(for: webView), let url = navigationAction.request.url else { decisionHandler(.cancel, preferences); return }
+        let scheme = (url.scheme ?? "").lowercased()
+        if !["http", "https", "about", "blob", "data"].contains(scheme) {
+            // a link that wants to leave for another app (phone, mail, App Store, some app's own links)
+            if setting("appjumps", "on") == "off" && navigationAction.navigationType == .linkActivated {
+                UIApplication.shared.open(url)
+            } else if navigationAction.targetFrame?.isMainFrame != false {
+                host.send("note", ["text": "Blocked a jump into another app"])
+            }
+            decisionHandler(.cancel, preferences)
+            return
+        }
+        if navigationAction.targetFrame?.isMainFrame == true {
+            blocker.apply(to: webView.configuration.userContentController,
+                          ads: setting("adblock", "on") == "on" && !adsOff((url.host ?? "").replacingOccurrences(of: "www.", with: "", options: .anchored)),
+                          cookies: setting("cookies", "on") == "on")
+            preferences.preferredContentMode = t.desktop ? .desktop : .mobile
+        }
+        // "allow, but don't hand the link to an installed app" is the allow value plus two
+        let stayHere = WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
+        decisionHandler(setting("appjumps", "on") == "on" ? stayHere : .allow, preferences)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType {
+            host.send("note", ["text": "Hiyaa can't open or save this kind of file yet"])
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard let url = navigationAction.request.url, let t = tab(for: webView) else { return nil }
+        if navigationAction.navigationType == .linkActivated || setting("popups", "on") == "off" {
+            open(url, isPrivate: t.isPrivate)                // a link that asks for a new window gets a new tab
+        } else {
+            host.send("note", ["text": "Blocked a pop-up"])
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard let t = tab(for: webView) else { return }
+        t.videos = []
+        t.failed = nil
+        announce()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let t = tab(for: webView), let url = webView.url, url.scheme == "http" || url.scheme == "https" else { return }
+        if !t.isPrivate && history.first?["url"] as? String != url.absoluteString {
+            history.insert(["url": url.absoluteString, "title": webView.title ?? "", "time": Date().timeIntervalSince1970], at: 0)
+            if history.count > 1500 { history.removeLast(history.count - 1500) }
+            saveHistory()
+        }
+        save()
+        announce()
+    }
+
+    private func failed(_ webView: WKWebView, _ error: Error) {
+        let e = error as NSError
+        if e.code == NSURLErrorCancelled || (e.domain == "WebKitErrorDomain" && e.code == 102) { return }     // stopped on purpose, or handed to a download
+        tab(for: webView)?.failed = e.localizedDescription
+        announce()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(webView, error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(webView, error) }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()                                     // iOS stopped the page to free memory: bring it back instead of losing the tab
+    }
+
+    // The little boxes websites pop up (message, yes/no, a question).
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let box = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        box.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+        show(box, orElse: completionHandler)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let box = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        box.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+        box.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+        show(box) { completionHandler(false) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping (String?) -> Void) {
+        let box = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
+        box.addTextField { $0.text = defaultText }
+        box.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
+        box.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(box.textFields?.first?.text) })
+        show(box) { completionHandler(nil) }
+    }
+
+    private func show(_ box: UIAlertController, orElse: @escaping () -> Void) {
+        if host.presentedViewController != nil { orElse(); return }      // something is already up: answer the page right away
+        host.present(box, animated: true)
+    }
+
+    // The bottom bar shrinks while reading down and comes back when scrolling up.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard let wv = active?.webView, scrollView === wv.scrollView else { return }
+        let y = scrollView.contentOffset.y
+        guard scrollView.isTracking || scrollView.isDecelerating else { lastY = y; return }
+        if abs(y - lastY) < 14 { return }
+        let down = y > lastY && y > 60
+        lastY = y
+        if down != scrolledDown {
+            scrolledDown = down
+            host.send("scroll", ["down": down])
+        }
+    }
+
+    // Videos the page reports through the small finder script.
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let t = tab(for: message.webView), let body = message.body as? [String: Any], let src = body["src"] as? String, src.hasPrefix("http") else { return }
+        let entry: [String: Any] = ["src": src, "w": body["w"] as? Int ?? 0, "h": body["h"] as? Int ?? 0, "d": body["d"] as? Double ?? 0,
+                                    "page": body["page"] as? String ?? "", "title": body["title"] as? String ?? ""]
+        if let i = t.videos.firstIndex(where: { $0["src"] as? String == src }) {
+            guard body["h"] as? Int ?? 0 > 0 else { return }         // the second report of a video carries its size and length
+            t.videos[i] = entry
+        } else if t.videos.count < 12 {
+            t.videos.append(entry)
+        } else {
+            return
+        }
+        announce()
+    }
+
+    /// The small scripts that run inside website pages, away from the page's own scripts (web/page/*.js).
+    /// "finder" reports the videos of a page, "cookies" gives scrolling back after a cookie banner was hidden.
+    /// They are plain files so they can be tested in a desktop browser.
+    static func pageScript(_ name: String) -> String {
+        guard let file = Bundle.main.resourceURL?.appendingPathComponent("web/page/" + name + ".js") else { return "" }
+        return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+    }
+}
+
+/// Ad and cookie-banner blocking: rule lists that iOS applies inside the web views.
+final class Blocker {
+    private var lists: [String: WKContentRuleList] = [:]
+    private(set) var report: [String] = []               // one line per list, for the self-test
+    private(set) var ready = false
+    private var left = 0
+    var onReady: (() -> Void)?
+
+    /// Compiles the bundled lists once per app version; later starts only look them up.
+    func load() {
+        guard let store = WKContentRuleListStore.default() else { ready = true; return }
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+        let files = (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("rules-") }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let wanted = files.map { $0.deletingPathExtension().lastPathComponent + "-" + build }
+        store.getAvailableContentRuleListIdentifiers { old in
+            for id in old ?? [] where !wanted.contains(id) { store.removeContentRuleList(forIdentifier: id) { _ in } }
+        }
+        left = files.count
+        if left == 0 { ready = true; return }
+        let done: (String, WKContentRuleList?, String) -> Void = { [weak self] id, list, note in
+            guard let self = self else { return }
+            if let list = list { self.lists[id] = list }
+            self.report.append(id + ": " + note)
+            self.left -= 1
+            if self.left == 0 { self.ready = true; self.onReady?() }
+        }
+        for (file, id) in zip(files, wanted) {
+            store.lookUpContentRuleList(forIdentifier: id) { found, _ in
+                if let found = found { done(id, found, "ready"); return }
+                DispatchQueue.global(qos: .utility).async {
+                    let text = (try? String(contentsOf: file, encoding: .utf8)) ?? "[]"
+                    DispatchQueue.main.async {
+                        store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: text) { made, error in
+                            done(id, made, made != nil ? "compiled" : "failed: " + (error?.localizedDescription ?? "unknown"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func apply(to scripts: WKUserContentController, ads: Bool, cookies: Bool) {
+        scripts.removeAllContentRuleLists()
+        for (id, list) in lists where (id.hasPrefix("rules-ads") && ads) || (id.hasPrefix("rules-cookies") && cookies) {
+            scripts.add(list)
+        }
+    }
+}

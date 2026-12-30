@@ -35,6 +35,8 @@ targets:
             LSItemContentTypes: [public.movie]
         LSSupportsOpeningDocumentsInPlace: false
         ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:           # a browser has to be able to open plain http pages too
+          NSAllowsArbitraryLoads: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.hiyaa.Hiyaa

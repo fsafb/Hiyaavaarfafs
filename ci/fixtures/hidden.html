@@ -1,0 +1,3 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Hidden player page</title></head>
+<body style="font:17px -apple-system,sans-serif;padding:16px"><h1>A player that hides its address</h1><video muted playsinline style="width:100%;background:#000"></video>
+<script>(async () => { document.querySelector('video').src = URL.createObjectURL(new Blob([])); await fetch('cmaf/master.m3u8'); await fetch('cmaf/p_1.m3u8'); await fetch('cmaf/p_0.m3u8'); await fetch('cmaf/s_1_0.m4s'); })();</script></body></html>

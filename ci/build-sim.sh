@@ -2,6 +2,7 @@
 # Makes the Xcode project and builds the app for the iPhone simulator. Usage: ci/build-sim.sh <build number>
 set -uo pipefail
 mkdir -p results
+python3 ci/blocklist.py lists 2>&1 | tee results/blocklist.txt || true      # fresh ad and cookie lists; without them the built-in ones still block
 brew list xcodegen > /dev/null 2>&1 || brew install xcodegen
 xcodegen generate 2>&1 | tee results/xcodegen.txt
 xcodebuild -project Hiyaa.xcodeproj -scheme Hiyaa -configuration Debug -sdk iphonesimulator \

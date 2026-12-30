@@ -201,12 +201,30 @@
 
   // ---------- start ----------
   Native.call('info').then(i => { if (i && i.version) $('ver').textContent = 'Hiyaa ' + i.version + ' (' + i.build + ')'; });
-  refresh().then(testState).then(() => { if (window.__screen) Native.call('log', { name: 'ready', text: window.__screen }); });   // tells the automatic screenshots the screen is up
+  refresh().then(() => new Promise(r => setTimeout(r, 30))).then(testState).then(() => { if (window.__screen) Native.call('log', { name: 'ready', text: window.__screen }); });   // tells the automatic screenshots the screen is up
 
   // Opens a fixed state when the app is started with a screen name. Used for the automatic screenshots.
   async function testState() {
     const h = window.__screen || location.hash.slice(1); if (!h) return;
     const wait = ms => new Promise(r => setTimeout(r, ms));
+    if (h === 'selftest-web') {                            // the browser part on the real iPhone side; needs the test website of the build
+      const lines = await SelfTestWeb(window.__site || 'http://localhost:8777/');
+      await Native.call('log', { name: 'selftest-web', text: lines.join('\n') });
+      document.body.innerHTML = '<pre style="padding:70px 16px;white-space:pre-wrap;font:600 12px/1.45 ui-monospace,monospace;color:#fff;background:#120d10;min-height:100vh;margin:0">' + lines.join('\n').replace(/</g, '&lt;') + '</pre>';
+      return;
+    }
+    if (h.startsWith('b-')) {                              // browser screens
+      const site = window.__site || 'https://example.com/';
+      if (h === 'b-web' || h === 'b-menu' || h === 'b-small') { await Native.call('go', { text: site }); await wait(Native.isNative ? 4000 : 200); }
+      if (h === 'b-menu') Browser.openMenu();
+      else if (h === 'b-small') Browser._test.setSmall(true);
+      else if (h === 'b-tabs') { await Native.call('go', { text: site }); await wait(Native.isNative ? 3500 : 100); await Native.call('tabOpen', {}); await Browser.openTabs(); }
+      else if (h === 'b-settings') Browser.openSettings();
+      else if (h === 'b-history') await Browser.openHistory();
+      else if (h === 'b-search') { $('addr').onclick(); $('searchInput').value = 'exa'; $('searchInput').dispatchEvent(new Event('input')); await wait(400); }
+      await wait(500); return;
+    }
+    if (!['intro', 'premium', 'catch'].includes(h)) UI.openPage('videos');
     const wide = sorted().find(v => v.width > v.height) || sorted()[0];
     if (h === 'select') { setSelecting(true); sorted().slice(0, 2).forEach(v => sel.add(v.id)); render(); }
     else if (h === 'add') openAdd();

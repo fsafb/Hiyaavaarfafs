@@ -22,6 +22,51 @@
 
   // ---- stand-in, browser testing only ----
   let fake = null; const timers = {};
+  // a pretend browser: tabs without real websites
+  const B = { tabs: [{ id: 't1', url: '', title: '', home: true, private: false, desktop: false }], on: 't1', closed: [], n: 1, log: [],
+              hist: [{ url: 'https://cozyclips.example/waves', title: 'Ten minutes of waves', time: Date.now() / 1000 - 300 }, { url: 'https://cozyclips.example/', title: 'cozy clips', time: Date.now() / 1000 - 4000 },
+                     { url: 'https://wiki.example/Bunny', title: 'Bunny - Wiki', time: Date.now() / 1000 - 90000 }] };
+  const bCur = () => B.tabs.find(t => t.id === B.on);
+  const bHost = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch (e) { return ''; } };
+  function bState() {
+    const t = bCur(), home = t.home;
+    const vids = home ? [] : /stream/.test(t.url) ? [{ src: 'https://cdn.example/stream/master.m3u8', w: 0, h: 0, d: 600, page: t.url, title: t.title }]
+      : /video|clips/.test(t.url) ? [{ src: 'https://cdn.example/v/clip.mp4', w: 1920, h: 1080, d: 602, page: t.url, title: t.title }] : [];
+    return { id: t.id, url: home ? '' : t.url, host: home ? '' : bHost(t.url), title: home ? '' : t.title, home, hasPage: !!t.url, loading: false, progress: 1, back: !home, private: t.private,
+             videos: vids, desktop: t.desktop, failed: /broken/.test(t.url) && !home ? 'The server could not be found.' : '', adsOff: (JSON.parse((localStorage.getItem('adsOff') || '\u0001[]').slice(1))).includes(bHost(t.url)),
+             count: B.tabs.filter(x => !x.private).length, privateCount: B.tabs.filter(x => x.private).length };
+  }
+  const bSay = () => setTimeout(() => window.__native.event('tab', bState()), 0);
+  function bGo(t, text) {
+    const url = /^https?:/.test(text) ? text : /^\S+\.\S+$/.test(text) ? 'https://' + text : 'https://www.google.com/search?q=' + encodeURIComponent(text);
+    t.url = url; t.home = false; t.title = bHost(url) + ' page'; if (!t.private) B.hist.unshift({ url, title: t.title, time: Date.now() / 1000 });
+  }
+  function browserStandIn(cmd, a) {
+    const t = bCur(); B.log.push(cmd + (a.a ? ':' + a.a : ''));
+    switch (cmd) {
+      case 'chrome': window.__chrome = a; return { ok: true };
+      case 'tabState': return bState();
+      case 'go': bGo(t, a.text); bSay(); return { ok: true };
+      case 'nav': if (a.a === 'home' || a.a === 'back') t.home = true; else if (a.a === 'page') t.home = !t.url; bSay(); return { ok: true };
+      case 'tabs': return B.tabs.map(x => ({ id: x.id, title: x.title, host: bHost(x.url), url: x.url, home: x.home, private: x.private, active: x.id === B.on, thumb: '' }));
+      case 'tabOpen': { const x = { id: 't' + (++B.n), url: '', title: '', home: true, private: !!a.private, desktop: false }; B.tabs.push(x); B.on = x.id; if (a.url) bGo(x, a.url); bSay(); return { id: x.id }; }
+      case 'tabSelect': B.on = a.id; bSay(); return { ok: true };
+      case 'tabClose': { const x = B.tabs.find(y => y.id === a.id); if (x.url && !x.private) B.closed.unshift({ url: x.url, title: x.title }); B.tabs = B.tabs.filter(y => y !== x);
+        if (!B.tabs.some(y => !y.private)) B.tabs.push({ id: 't' + (++B.n), url: '', title: '', home: true, private: false }); if (!bCur()) B.on = B.tabs[0].id; bSay(); return browserStandIn('tabs', {}); }
+      case 'tabsCloseAll': { const going = B.tabs.filter(x => x.private === !!a.private); going.forEach(x => { if (x.url && !x.private) B.closed.unshift({ url: x.url, title: x.title }); });
+        B.tabs = B.tabs.filter(x => x.private !== !!a.private); if (!B.tabs.some(y => !y.private)) B.tabs.push({ id: 't' + (++B.n), url: '', title: '', home: true, private: false }); if (!bCur()) B.on = B.tabs.find(y => !y.private).id; bSay(); return { closed: going.filter(x => x.url).length }; }
+      case 'closedList': return B.closed;
+      case 'closedOpen': { const n = a.count || 1; for (let i = 0; i < n; i++) { const c = B.closed.splice(a.count ? 0 : a.index, 1)[0]; if (c) { const x = { id: 't' + (++B.n), url: c.url, title: c.title, home: false, private: false }; B.tabs.push(x); B.on = x.id; } } bSay(); return { ok: true }; }
+      case 'page': if (a.a === 'desktop') { t.desktop = !t.desktop; bSay(); } return { ok: true };
+      case 'history': { const q = (a.q || '').toLowerCase(); return B.hist.filter(h => !q || (h.title + ' ' + h.url).toLowerCase().includes(q)).slice(0, a.limit || 300); }
+      case 'historyClear': B.hist = []; B.closed = []; return { ok: true };
+      case 'siteDataClear': case 'rulesChanged': bSay(); return { ok: true };
+      case 'rulesStatus': return { lists: [], ready: true };
+      case 'hlsInfo': return /nope/.test(a.url) ? { error: 'This video is protected and can\'t be saved.' } : { duration: 600, variants: [{ url: 'https://cdn.example/stream/720.m3u8', w: 1280, h: 720, bandwidth: 2500000 }, { url: 'https://cdn.example/stream/360.m3u8', w: 640, h: 360, bandwidth: 800000 }] };
+    }
+    return undefined;
+  }
+  window.__browserLog = B.log;
   async function standIn(cmd, a) {
     if (!fake) {
       const now = Date.now() / 1000, day = 86400;
@@ -35,6 +80,7 @@
       if (location.hash === '#empty') fake = [];
     }
     const pick = ids => fake.filter(v => ids.includes(v.id));
+    const br = browserStandIn(cmd, a); if (br !== undefined) return br;
     switch (cmd) {
       case 'list': return fake.filter(v => !v.trashed);
       case 'trash': pick(a.ids).forEach(v => { v.trashed = true; v.trashedAt = Date.now() / 1000; }); return { ok: true };
