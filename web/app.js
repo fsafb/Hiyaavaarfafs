@@ -224,7 +224,7 @@
       else if (h === 'p-active') { P.grant(); Premium.open(); }
       else if (h === 'p-lock') { UI.openPage('videos'); Premium.need('trim'); }
       else if (h === 'p-ended') { P.grant(300); await wait(1500); }
-      else if (h === 'p-trim') { P.grant(); UI.openPage('videos'); Premium.trim(sorted()[0]); await wait(1500); }
+      else if (h === 'p-trim') { P.grant(); UI.openPage('videos'); Premium.trim(sorted()[0]); await wait(3500); }
       else if (h === 'p-speed') { Player.open([sorted()[0]], 0, { loop: true }); await wait(1500); Player.reveal('speed'); }
       await wait(900); return;
     }
@@ -296,17 +296,26 @@
         ok('the original is still there', (await Native.call('list')).some(x => x.id === long.id && x.duration === long.duration));
         if (made) { await Native.call('trash', { ids: [made.id] }); await Native.call('purge', { ids: [made.id] }); }   // the later screens expect the two sample clips
       }
-      if (long) {                                          // the trim screen itself: older iPhones show nothing of a video that never played
-        Premium._test.grant(); Premium.trim(long); await new Promise(r => setTimeout(r, 3000));
-        const tv = $('trimVideo'), look = () => { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.drawImage(tv, 0, 0, 16, 16); return [...x.getImageData(0, 0, 16, 16).data].filter((v, i) => i % 4 < 3 && v > 40).length; };
-        try {
-          const lit = look();
-          ok('the trim preview shows a picture', lit > 30 && tv.paused && !tv.muted, lit + ' bright values in a 16x16 copy, paused ' + tv.paused + ', muted ' + tv.muted);
-          await new Promise(r => { tv.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000); tv.currentTime = Math.min(3, long.duration / 2); });
-          await new Promise(r => setTimeout(r, 500));
-          ok('and still after moving to another spot', look() > 30, look() + ' bright values');
-        } catch (e) { out.push('NOTE the trim preview could not be read back here (' + e.message + '); see the picture of the trim screen instead'); }
-        $('trimX').onclick(); Premium._test.clear(); await new Promise(r => setTimeout(r, 500));
+      if (long) {                                          // the trim screen itself: is the right picture on screen?
+        const tv = $('trimVideo'), shown = [], nap = ms => new Promise(r => setTimeout(r, ms));
+        const watch = (now, m) => { shown.push(Math.round(m.mediaTime * 100) / 100); tv.requestVideoFrameCallback(watch); };   // every picture the video puts on screen, with its moment
+        const bright = () => { try { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.drawImage(tv, 0, 0, 16, 16); return [...x.getImageData(0, 0, 16, 16).data].filter((v, k) => k % 4 < 3 && v > 40).length; } catch (e) { return -1; } };
+        const last = () => shown.length ? shown[shown.length - 1] : -1;
+        Premium._test.grant(); Premium.trim(long); if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback(watch);
+        await nap(4000);
+        ok('the trim preview shows the first picture', tv.paused && !tv.muted && tv.currentTime < 0.05 && (shown.length ? last() < 0.06 : bright() > 30),
+          'position ' + tv.currentTime.toFixed(2) + ' s, paused ' + tv.paused + ', muted ' + tv.muted + ', pictures put on screen at ' + (shown.slice(-6).join(', ') || 'none seen') + ', brightness ' + bright());
+        shown.length = 0;
+        await new Promise(r => { tv.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000); tv.currentTime = 3; }); await nap(700);
+        ok('moving to another spot shows the picture of that moment', Math.abs(tv.currentTime - 3) < 0.1 && (shown.length ? Math.abs(last() - 3) < 0.1 : bright() > 30),
+          'position ' + tv.currentTime.toFixed(2) + ' s, pictures put on screen at ' + (shown.slice(-4).join(', ') || 'none seen') + ', brightness ' + bright());
+        $('trimX').onclick(); Premium._test.clear(); await nap(500);
+        // for the record: does this iPhone show the first picture of a video that never played, without any help?
+        const plain = document.createElement('video'); plain.muted = true; plain.playsInline = true; plain.preload = 'auto'; plain.style.cssText = 'position:fixed;left:0;top:0;width:64px;height:64px;z-index:99';
+        const seen = []; if (plain.requestVideoFrameCallback) plain.requestVideoFrameCallback((now, m) => seen.push(m.mediaTime));
+        document.body.appendChild(plain); plain.src = long.src; await nap(2500);
+        out.push('NOTE a video that never played puts its first picture on screen by itself: ' + (seen.length ? 'yes' : 'no'));
+        plain.remove();
       }
       const face = await Native.call('faceID', { reason: 'Self-test' });
       ok('Face ID answers', face && typeof face.ok === 'boolean', JSON.stringify(face));

@@ -119,7 +119,8 @@ window.SelfTestWeb = async function (SITE) {
         await new Promise(r => { v.onloadeddata = r; v.onerror = r; setTimeout(r, 6000); });
         tracks = v.audioTracks ? String(v.audioTracks.length) : '?'; v.removeAttribute('src'); v.load();
       }
-      ok(label, d.state === 'done' && !!got && Math.abs(got.duration - want.d) < 0.35 && got.width === 320 && !!got.thumb && (tracks === '1' || tracks === '?'),
+      const starts = !args.pieces || /first picture at 0\.000 s/.test(d.how || '');      // a video put together from pieces has to begin with a picture
+      ok(label, d.state === 'done' && !!got && Math.abs(got.duration - want.d) < 0.35 && got.width === 320 && !!got.thumb && (tracks === '1' || tracks === '?') && starts,
         d.state + (d.reason ? ' (' + d.reason + ')' : '') + (got ? ': ' + got.duration.toFixed(2) + ' s, ' + got.width + 'x' + got.height + ', ' + got.size + ' bytes, picture ' + (got.thumb ? 'yes' : 'no') + ', sound tracks ' + tracks + ', ' + (d.rewritten ? 'normal MP4' : d.rewritten === false ? 'kept as joined pieces' : 'one file') : ': not in the list') + (d.how ? ' [' + d.how + ']' : ''));
     };
     await save('saves a video file from a website', { url: SITE + 'clip.mp4' }, { d: 3 });

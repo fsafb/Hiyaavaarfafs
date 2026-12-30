@@ -382,11 +382,22 @@ final class PieceJob {
         guard !picked.isEmpty, let earliest = picked.map({ $0.range.start }).min() else { return (.unreadable, "iOS found no picture or sound in the joined file") }
         var notes = [picked.map { ($0.track.mediaType == .video ? "picture " : "sound ") + String(format: "%.2f s", $0.range.duration.seconds) }.joined(separator: ", ")]
 
+        // The result starts at its first picture, so the very first moment already shows something (in such videos the
+        // first picture often comes a few hundredths of a second after the clock starts). Sound from the same file keeps
+        // its distance to the picture; what it has before the first picture is left off. Picture and sound that came as
+        // two lists start together: their own clocks say nothing about each other.
+        let origin = picked.first(where: { $0.track.mediaType == .video })?.range.start ?? earliest
         let whole = AVMutableComposition()
         var built = true
         for (_, track, range) in picked {
+            var part = range
+            var at = CMTime.zero
+            if files.count == 1 {
+                if range.start >= origin { at = range.start - origin } else { part = CMTimeRange(start: origin, end: range.end) }
+            }
+            guard part.duration.seconds > 0 else { continue }
             guard let copy = whole.addMutableTrack(withMediaType: track.mediaType, preferredTrackID: kCMPersistentTrackID_Invalid) else { built = false; break }
-            do { try copy.insertTimeRange(range, of: track, at: range.start - earliest) } catch { notes.append("insert: " + describe(error)); built = false; break }   // keeps picture and sound in step
+            do { try copy.insertTimeRange(part, of: track, at: at) } catch { notes.append("insert: " + describe(error)); built = false; break }
             if track.mediaType == .video, let turn = try? await track.load(.preferredTransform) { copy.preferredTransform = turn }
         }
         if built, let export = AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough) {
@@ -395,7 +406,13 @@ final class PieceJob {
             export.shouldOptimizeForNetworkUse = true
             await export.export()
             withExtendedLifetime(picked) {}                  // the opened files stay until the export is through
-            if export.status == .completed { return (.done, notes[0] + "; export") }
+            if export.status == .completed {
+                // measured on the finished file, for the self-test: where its first picture really is
+                if let picture = try? await AVURLAsset(url: out).loadTracks(withMediaType: .video).first, let range = try? await picture.load(.timeRange) {
+                    notes.append(String(format: "first picture at %.3f s", range.start.seconds))
+                }
+                return (.done, notes.joined(separator: "; ") + "; export")
+            }
             notes.append("export: " + describe(export.error))
         }
         return (.keep, notes.joined(separator: "; "))

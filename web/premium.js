@@ -168,14 +168,14 @@
 
   // ---------- trimming: cut the start and the end, save the rest as a new clip ----------
   const tv = $('trimVideo'), bar = $('trimBar');
-  let clip = null, a = 0, b = 0, dur = 0, grip = null, loop = 0, saving = false, hintTimer = null;
+  let clip = null, a = 0, b = 0, dur = 0, grip = null, loop = 0, saving = false, hintTimer = null, priming = false;
   const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
   function paintTrim() {
     const pc = t => (dur ? t / dur * 100 : 0) + '%';
     $('trimA').style.left = $('trimSel').style.left = pc(a); $('trimB').style.left = pc(b); $('trimSel').style.width = pc(b - a);
     $('trimPos').style.left = pc(Math.min(Math.max(tv.currentTime || 0, 0), dur));
     $('trimFrom').textContent = fmt(a); $('trimTo').textContent = fmt(b); $('trimLen').textContent = 'New clip: ' + fmt(b - a);
-    $('trimPlay').innerHTML = I(tv.paused ? 'play' : 'pause');
+    $('trimPlay').innerHTML = I(tv.paused || priming ? 'play' : 'pause');
   }
   function trimTick() {
     if (!clip) return;
@@ -190,18 +190,25 @@
     tv.muted = false; tv.src = v.src; tv.load();
     UI.openPage('trimPage'); paintTrim(); cancelAnimationFrame(loop); loop = requestAnimationFrame(trimTick);
   }
-  tv.addEventListener('loadedmetadata', () => {
+  const once = (name, ms) => new Promise(r => { const t = setTimeout(done, ms); function done() { clearTimeout(t); tv.removeEventListener(name, done); r(); } tv.addEventListener(name, done); });
+  tv.addEventListener('loadedmetadata', async () => {
     dur = isFinite(tv.duration) ? tv.duration : 0; a = 0; b = dur; paintTrim();
-    // iPhones before iOS 26 show nothing of a video that has never played: a silent blink of playing brings up the picture
+    // Some iPhones show nothing of a video that has never played. A silent moment of playing brings up the picture;
+    // then the video goes back to the start handle, and only after that the sound is switched on again.
+    const mine = clip; priming = true;
     tv.muted = true;
-    tv.play().then(() => { tv.pause(); tv.currentTime = a; tv.muted = false; }).catch(() => { tv.muted = false; });
+    try { await tv.play(); await once('timeupdate', 800); } catch (e) {}
+    tv.pause(); await once('pause', 300);
+    if (clip === mine) { tv.currentTime = a; await once('seeked', 1500); }
+    if (clip === mine) tv.muted = false;
+    priming = false;
   });
   function closeTrim() { clip = null; cancelAnimationFrame(loop); tv.pause(); tv.removeAttribute('src'); tv.load(); UI.closePage('trimPage'); }
   $('trimX').innerHTML = I('x'); $('trimX').onclick = closeTrim;
-  $('trimPlay').onclick = () => { if (!dur) return; if (tv.paused) { if (tv.currentTime < a || tv.currentTime >= b - 0.05) tv.currentTime = a; tv.play().catch(() => {}); } else tv.pause(); };
+  $('trimPlay').onclick = () => { if (!dur || priming) return; if (tv.paused) { if (tv.currentTime < a || tv.currentTime >= b - 0.05) tv.currentTime = a; tv.play().catch(() => {}); } else tv.pause(); };
   ['trimA', 'trimB'].forEach(id => {
     const el = $(id);
-    el.addEventListener('pointerdown', e => { if (!dur || saving) return; grip = id; el.setPointerCapture(e.pointerId); tv.pause(); });
+    el.addEventListener('pointerdown', e => { if (!dur || saving || priming) return; grip = id; el.setPointerCapture(e.pointerId); tv.pause(); });
     el.addEventListener('pointermove', e => {
       if (grip !== id) return;
       const r = bar.getBoundingClientRect(), t = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * dur, gap = Math.min(1, dur / 2);   // at least a second stays
