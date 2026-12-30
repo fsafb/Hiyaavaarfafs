@@ -11,7 +11,7 @@
 <!-- ============ Videos (home until the browser exists) ============ -->
 <main id="videos" class="view on">
   <header class="hd">
-    <h1 id="vTitle">Videos</h1>
+    <div class="row ttl"><button class="btn sq" id="vBack" aria-label="Back" hidden></button><h1 id="vTitle">Videos</h1></div>
     <div class="row" id="vActions">
       <button class="btn sm" id="sortBtn"></button>
       <button class="btn sm" id="selectBtn">Select</button>
@@ -29,11 +29,13 @@
       <button class="btn sm sq" id="catchX" aria-label="Dismiss"></button>
     </div>
     <div class="card stor" id="stor"><span id="storText"></span><span class="m"><i id="storBar"></i></span></div>
-    <div class="card catch" id="trash" hidden>
-      <div class="g"><b id="trashText"></b><small>Deleted videos stay for 30 days, then go for good.</small></div>
-      <button class="btn sm red" id="trashEmpty">Empty</button>
-    </div>
+    <button class="card catch" id="trash" hidden>
+      <span class="g"><b id="trashText"></b><small>Deleted videos stay for 30 days. Tap to look inside.</small></span>
+      <span class="chevs" id="trashChev"></span>
+    </button>
+    <div class="folds" id="folders" hidden></div>
     <div class="vgrid" id="grid"></div>
+    <p class="none" id="folderEmpty" hidden>This folder is empty. Add a video, or move one here from its three-dots menu.</p>
     <div class="empty2" id="empty" hidden>
       <div id="emptyBunny"></div>
       <h2>No videos yet</h2>
@@ -60,6 +62,7 @@
   <div class="act" id="act" hidden>
     <button class="btn acc" id="shareBtn"></button>
     <button class="btn" id="playAllBtn"></button>
+    <button class="btn" id="moveBtn"></button>
     <button class="btn red" id="deleteBtn"></button>
   </div>
 </main>
@@ -68,7 +71,7 @@
 <main id="player" class="view">
   <div id="stage"><canvas id="backdrop" width="32" height="32"></canvas><video id="video" playsinline webkit-playsinline preload="auto"></video></div>
   <div id="gest"></div>
-  <div class="scrub solid" id="scrub" hidden><b id="scrubT"></b><span id="scrubD"></span><i class="sl"><i id="scrubFill"></i></i></div>
+  <div class="scrub" id="scrub" hidden><span id="scrubT"></span><i class="sl"><i id="scrubFill"></i></i></div>
   <div class="chrome" id="chrome">
     <div class="ptop solid">
       <button class="i" id="pClose" aria-label="Close"></button>
@@ -128,6 +131,28 @@
   <button class="btn red tall wide" id="cYes"></button>
   <button class="txtbtn" data-a="cancel">Cancel</button>
 </section>
+<section class="msheet" id="itemSheet" hidden>
+  <div class="grab"></div><h2 class="one" id="itemTitle"></h2>
+  <div class="card" id="itemList"></div>
+  <button class="txtbtn" data-a="cancel">Cancel</button>
+</section>
+<section class="msheet" id="moveSheet" hidden>
+  <div class="grab"></div><h2>Move to</h2>
+  <div class="card" id="moveList"></div>
+  <button class="txtbtn" data-a="cancel">Cancel</button>
+</section>
+<section class="msheet" id="askSheet" hidden>
+  <div class="grab"></div><h2 id="askTitle"></h2>
+  <input id="askInput" type="text" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-labelledby="askTitle">
+  <button class="btn acc tall wide" id="askOk"></button>
+  <button class="txtbtn" data-a="cancel">Cancel</button>
+</section>
+<section class="msheet" id="trashSheet" hidden>
+  <div class="grab"></div><h2>Trash</h2>
+  <div class="card" id="trashList"></div>
+  <button class="btn red tall wide" id="trashEmpty">Empty the trash</button>
+  <button class="txtbtn" data-a="cancel">Close</button>
+</section>
 <section class="msheet" id="sortSheet" hidden>
   <div class="grab"></div><h2>Sort by</h2>
   <div class="card" id="sortList"></div>
@@ -145,15 +170,15 @@
     <div class="lbl lbl2">Blurred background instead of black bars</div><div class="seg full" id="blurSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
   <div class="sec">Sound</div>
   <div class="card padc"><div class="lbl">Sound when a video starts</div><div class="seg full" id="startSeg"><button data-v="on">With sound</button><button data-v="keep">Same as last</button><button data-v="off">Muted</button></div></div>
-  <div class="sec">Skipping</div>
-  <div class="card padc"><div class="lbl">Double-tap on the right skips</div><div class="seg full" id="skipSeg"><button data-v="5">5 seconds</button><button data-v="10">10 seconds</button></div></div>
   <button class="txtbtn" data-a="cancel">Done</button>
 </section>
+<div class="intro" id="intro" hidden><div class="word">hiyaa</div><div class="bun" id="introBunny"></div></div>
 <div class="toast2" id="toast" hidden><span id="toastText"></span><button class="btn sm undo" id="toastUndo">Undo</button></div>
 
 <script src="icons.js"></script>
 <script src="bunny.js"></script>
 <script src="bridge.js"></script>
+<script src="core.js"></script>
 <script src="player.js"></script>
 <script src="app.js"></script>
 <script src="downloads.js"></script>

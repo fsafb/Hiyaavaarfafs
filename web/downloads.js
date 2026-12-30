@@ -148,8 +148,7 @@
   draw();
 
   // ---------- "You copied a link" card ----------
-  const seen = () => { try { return localStorage.getItem('clipSeen'); } catch (e) { return null; } };
-  const setSeen = v => { try { localStorage.setItem('clipSeen', String(v)); } catch (e) {} };
+  const seen = () => String(Store.get('clipSeen', '')), setSeen = v => Store.set('clipSeen', String(v));
   let change = null;
   async function checkClipboard() {
     const r = await Native.call('clipboardHasLink');           // only asks IF there is a link; iOS shows no prompt for that

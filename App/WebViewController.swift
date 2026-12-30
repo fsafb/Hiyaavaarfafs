@@ -25,12 +25,6 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
 
         let config = WKWebViewConfiguration()
         config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")   // lets the volume boost work on local videos
-        let args = CommandLine.arguments                     // "-screen <name>" opens a fixed state for the automatic screenshots
-        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count,
-           args[i + 1].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
-            config.userContentController.addUserScript(WKUserScript(source: "window.__screen = '\(args[i + 1])';",
-                                                                    injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "hiyaa")
@@ -73,6 +67,15 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
                 try? build.write(to: stamp, atomically: true, encoding: .utf8)
             }
         }
+        // hand the pages their saved settings, and the screen name the automatic screenshots asked for
+        var start = "window.__state = \(AppState.shared.json);"
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
+            start += " window.__screen = '\(args[i + 1])';"
+        }
+        let scripts = webView.configuration.userContentController
+        scripts.removeAllUserScripts()
+        scripts.addUserScript(WKUserScript(source: start, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView.loadFileURL(pages.appendingPathComponent("index.html"), allowingReadAccessTo: base)
     }
 
@@ -128,6 +131,20 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             reply(id, ["ok": true])
         case "emptyTrash":
             store.emptyTrash()
+            reply(id, ["ok": true])
+        case "trashList":
+            reply(id, store.trashList())
+        case "purge":
+            store.purge(ids)
+            reply(id, ["ok": true])
+        case "rename":
+            store.rename(args["id"] as? String ?? "", to: (args["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            reply(id, ["ok": true])
+        case "move":
+            store.move(ids, to: args["folder"] as? String ?? "")
+            reply(id, ["ok": true])
+        case "stateSet":
+            if let key = args["key"] as? String { AppState.shared.set(key, args["value"]) }
             reply(id, ["ok": true])
         case "info":
             let info = Bundle.main.infoDictionary

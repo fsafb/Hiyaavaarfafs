@@ -3,8 +3,7 @@
 (function () {
   const $ = id => document.getElementById(id);
   const video = $('video'), gest = $('gest'), chrome = $('chrome'), pmenu = $('pmenu'), boostRow = $('boostRow');
-  const load = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
-  const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const load = (k, d) => String(Store.get(k, d)), save = (k, v) => Store.set(k, String(v));   // settings are kept as short texts
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const fmt = t => {
     t = Math.max(0, Math.floor(t || 0));
@@ -12,8 +11,8 @@
     return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
   };
 
-  let queue = [], qi = 0, isOpen = false;
-  let rot = load('rot', 'auto'), fit = load('fit', 'fit'), skipAhead = +load('skip', '10'), startSound = load('startsound', 'keep');
+  let queue = [], qi = 0, isOpen = false, loopOne = false;   // loopOne: the video repeats; the rest of the list is only for double-tap
+  let rot = load('rot', 'auto'), fit = load('fit', 'fit'), startSound = load('startsound', 'keep');
   let boost = parseFloat(load('boost', '2')); if (isNaN(boost)) boost = 2;
   let mixOn = load('mix', 'false') === 'true';
   let speed = 1, locked = false, clean = false, dragging = false, shown = false, lastT = 0, pinned = false;
@@ -90,18 +89,18 @@
     video.play().catch(() => {});
     save('last', it.id);
   }
-  const next = () => { if (queue.length > 1) { playItem(qi + 1); ptoast('Next  ' + (qi + 1) + '/' + queue.length); } };
-  const prev = () => { if (queue.length > 1) { playItem(qi - 1); ptoast('Previous  ' + (qi + 1) + '/' + queue.length); } };
+  const next = () => { if (queue.length > 1) { playItem(qi + 1); ptoast('Next  ' + (qi + 1) + '/' + queue.length); } else ptoast('No other video here'); };
+  const prev = () => { if (queue.length > 1) { playItem(qi - 1); ptoast('Previous  ' + (qi + 1) + '/' + queue.length); } else ptoast('No other video here'); };
   video.addEventListener('ended', () => {
     const it = cur(); if (!it) return;
     if (it.cp.length) { video.currentTime = it.cp[0]; video.play().catch(() => {}); }      // back to checkpoint 1
-    else if (queue.length > 1) playItem(qi + 1);
-    else { video.currentTime = 0; video.play().catch(() => {}); }                         // a single video loops
+    else if (queue.length > 1 && !loopOne) playItem(qi + 1);
+    else { video.currentTime = 0; video.play().catch(() => {}); }                         // a video opened on its own repeats
   });
   video.addEventListener('error', () => { if (isOpen && video.getAttribute('src')) { show(true); ptoast('This file can\'t be played here.'); } });
   function badges() {
     const q = $('queueBtn'), c = $('cpBtn'), it = cur();
-    q.innerHTML = I('queue') + (queue.length > 1 ? '<i class="bd">' + queue.length + '</i>' : '');
+    q.innerHTML = I('queue') + (queue.length > 1 && !loopOne ? '<i class="bd">' + queue.length + '</i>' : '');
     c.innerHTML = I('flag') + (it && it.cp.length ? '<i class="bd">' + it.cp.length + '</i>' : '');
   }
 
@@ -170,11 +169,6 @@
     el.textContent = text; el.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 1600);
   }
-  function seekBy(sec) {
-    const d = video.duration || 0; if (!d) return;
-    video.currentTime = clamp(video.currentTime + sec, 0, d - 0.1);
-    ptoast((sec > 0 ? '+' : '') + sec + ' s');
-  }
 
   // ---------- touches on the video ----------
   let down = null, lastTap = 0, tapTimer = null, toggled = false, holdTimer = null, holding = false, unlockTimer = null;
@@ -184,8 +178,8 @@
   let scrub = null, scrubOut = null;
   function scrubShow(t) {
     const el = $('scrub'), by = t - scrub.from;
-    clearTimeout(scrubOut); el.classList.remove('out'); el.hidden = false;
-    $('scrubT').textContent = fmt(t); $('scrubD').textContent = (by < 0 ? '\u2212' : '+') + fmt(Math.abs(by));
+    clearTimeout(scrubOut); el.classList.remove('out'); el.hidden = shown;      // with the bars up, their own progress bar already shows it
+    $('scrubT').textContent = fmt(t) + '  ' + (by < 0 ? '\u2212' : '+') + fmt(Math.abs(by));
     $('scrubFill').style.width = t / video.duration * 100 + '%';
   }
   function scrubEnd(apply) {
@@ -248,14 +242,14 @@
     const dx = e.clientX - down.x, dy = e.clientY - down.y; down = null;
     if (holding) { holding = false; video.playbackRate = speed; return; }
     if (zoom > 1 && Math.hypot(dx, dy) > 12) return;            // that was moving the zoomed picture
-    if (Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.5) { dy < 0 ? next() : prev(); return; }   // swipe up: next, down: previous
+    if (dy > 70 && dy > Math.abs(dx) * 1.5) { close(); return; }                // swipe down puts the player away
     if (Math.hypot(dx, dy) > 12) return;
     if (clean) { setClean(false); return; }
     const now = performance.now();
     if (now - lastTap < 300) {                                                  // second tap: skip instead
       lastTap = 0; clearTimeout(tapTimer);
       if (toggled) show(!shown);
-      seekBy(e.clientX > innerWidth / 2 ? skipAhead : -5);
+      e.clientX > innerWidth / 2 ? next() : prev();                            // right half: next video, left half: the one before
       return;
     }
     lastTap = now; toggled = false;
@@ -301,14 +295,14 @@
   function renderSettings() {
     seg('fitSeg', () => fit, v => { fit = v; save('fit', v); layout(); });
     seg('startSeg', () => startSound, v => { startSound = v; save('startsound', v); });
-    seg('skipSeg', () => skipAhead, v => { skipAhead = +v; save('skip', v); });
     seg('blurSeg', () => blurOn ? 'on' : 'off', v => { blurOn = v === 'on'; save('blur', v); layout(); });
   }
 
   // ---------- open and close ----------
-  function open(items, index) {
+  function open(items, index, opts) {
     queue = items.map(it => ({ id: it.id, name: it.name, src: it.src, cp: [] }));
     if (!queue.length) return;
+    loopOne = !!(opts && opts.loop);
     isOpen = true; locked = false; clean = false; speed = 1; fingers.clear(); pinch = null; scrub = null; dragging = false; $('scrub').hidden = true; $('speedVal').textContent = 'Normal';
     $('player').classList.remove('clean'); $('unlock').hidden = true;
     UI.showView('player');

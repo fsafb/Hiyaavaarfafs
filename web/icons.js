@@ -8,6 +8,7 @@ flag:'<path d="M6 21V4M6 5h11l-2 4 2 4H6"/>',trash:'<path d="M5 7h14M9 7V4h6v3M7
 doc:'<path d="M7 3h7l4 4v14H7zM14 3v4h4"/>',img:'<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 16l5-5 4 4 3-3 4 4"/>',lock:'<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>',
 speed:'<path d="M3 6l8 6-8 6zM13 6l8 6-8 6z" fill="currentColor" stroke="none"/>',more:'<circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/>',
 heart:'<path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z" fill="currentColor" stroke="none"/>',chev:'<path d="M9 5l7 7-7 7"/>',
+pen:'<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/>',cut:'<circle cx="6.5" cy="7" r="2.5"/><circle cx="6.5" cy="17" r="2.5"/><path d="M8.7 8.3L20 18M8.7 15.7L20 6"/>',folder:'<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v7.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10z"/>',link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 clip:'<rect x="6" y="5" width="12" height="16" rx="2.5"/><path d="M9 5V3.5h6V5"/>',retry:'<path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4"/>'};
 window.I=(n,c)=>`<svg class="ic ${c||''}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 })();

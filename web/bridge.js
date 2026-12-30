@@ -37,10 +37,15 @@
     const pick = ids => fake.filter(v => ids.includes(v.id));
     switch (cmd) {
       case 'list': return fake.filter(v => !v.trashed);
-      case 'trash': pick(a.ids).forEach(v => v.trashed = true); return { ok: true };
+      case 'trash': pick(a.ids).forEach(v => { v.trashed = true; v.trashedAt = Date.now() / 1000; }); return { ok: true };
       case 'restore': pick(a.ids).forEach(v => v.trashed = false); return { ok: true };
       case 'storage': { const t = fake.filter(v => v.trashed); return { used: fake.filter(v => !v.trashed).reduce((s, v) => s + v.size, 0), free: 40e9, trashCount: t.length, trashBytes: t.reduce((s, v) => s + v.size, 0) }; }
       case 'emptyTrash': fake = fake.filter(v => !v.trashed); return { ok: true };
+      case 'trashList': return fake.filter(v => v.trashed).map(v => Object.assign({ trashedAt: v.trashedAt || Date.now() / 1000 }, v));
+      case 'purge': fake = fake.filter(v => !(v.trashed && a.ids.includes(v.id))); return { ok: true };
+      case 'rename': pick([a.id]).forEach(v => v.name = a.name); return { ok: true };
+      case 'move': pick(a.ids).forEach(v => v.folder = a.folder); return { ok: true };
+      case 'stateSet': return { ok: true };
       case 'info': return { version: 'dev', build: 'browser' };
       case 'share': case 'bars': return { ok: true };
       case 'poke': setTimeout(() => window.__native.event('library', null), 0); return { ok: true };

@@ -15,6 +15,7 @@ struct VideoItem: Codable {
     var trashedAt: Double?
     var hasThumb: Bool
     var source: String?       // where a download came from, to warn before saving it twice
+    var folder: String?       // nil = the main list
 }
 
 /// Keeps the videos in a private folder that the Files app and the iPhone's search never see.
@@ -60,7 +61,7 @@ final class VideoStore: @unchecked Sendable {
         items.filter { $0.trashedAt == nil }.map { v in
             ["id": v.id, "name": v.name, "src": videosDir.appendingPathComponent(v.file).absoluteString,
              "thumb": v.hasThumb ? thumbsDir.appendingPathComponent(v.id + ".jpg").absoluteString : "",
-             "size": v.size, "duration": v.duration, "width": v.width, "height": v.height, "added": v.added, "source": v.source ?? ""]
+             "size": v.size, "duration": v.duration, "width": v.width, "height": v.height, "added": v.added, "source": v.source ?? "", "folder": v.folder ?? ""]
         }
     }
 
@@ -93,6 +94,36 @@ final class VideoStore: @unchecked Sendable {
     }
 
     // MARK: changing
+
+    /// What is in the trash, for the page that lets single videos be put back.
+    func trashList() -> [[String: Any]] {
+        items.filter { $0.trashedAt != nil }.map { v in
+            ["id": v.id, "name": v.name, "size": v.size, "trashedAt": v.trashedAt ?? 0,
+             "thumb": v.hasThumb ? thumbsDir.appendingPathComponent(v.id + ".jpg").absoluteString : ""]
+        }
+    }
+
+    func rename(_ id: String, to name: String) {
+        guard let i = items.firstIndex(where: { $0.id == id }), !name.isEmpty else { return }
+        items[i].name = name
+        saveIndex()
+    }
+
+    func move(_ ids: [String], to folder: String) {
+        for i in items.indices where ids.contains(items[i].id) { items[i].folder = folder.isEmpty ? nil : folder }
+        saveIndex()
+    }
+
+    /// Removes videos that are in the trash for good. Videos that are not in the trash are never touched.
+    func purge(_ ids: [String]) {
+        let gone = items.filter { $0.trashedAt != nil && ids.contains($0.id) }
+        for v in gone {
+            try? FileManager.default.removeItem(at: videosDir.appendingPathComponent(v.file))
+            try? FileManager.default.removeItem(at: thumbsDir.appendingPathComponent(v.id + ".jpg"))
+        }
+        items.removeAll { $0.trashedAt != nil && ids.contains($0.id) }
+        saveIndex()
+    }
 
     func trash(_ ids: [String]) {
         let now = Date().timeIntervalSince1970
@@ -195,5 +226,32 @@ final class VideoStore: @unchecked Sendable {
         for url in samples {
             if let s = stash(url, move: false, name: nil) { register(s) }
         }
+    }
+}
+
+/// Small saved settings of the pages (sort order, folders, Premium …).
+/// They live here and not in the web view, so clearing website data in the browser can never wipe them.
+final class AppState {
+    static let shared = AppState()
+
+    private let file = VideoStore.shared.baseDir.appendingPathComponent("state.json")
+    private var values: [String: Any] = [:]
+
+    private init() {
+        if let data = try? Data(contentsOf: file), let saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            values = saved
+        }
+    }
+
+    func set(_ key: String, _ value: Any?) {
+        values[key] = value
+        if let data = try? JSONSerialization.data(withJSONObject: values) { try? data.write(to: file, options: .atomic) }
+    }
+
+    func get(_ key: String) -> Any? { values[key] }
+
+    var json: String {
+        guard let data = try? JSONSerialization.data(withJSONObject: values), let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
     }
 }

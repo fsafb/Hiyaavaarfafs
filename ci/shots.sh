@@ -48,12 +48,14 @@ shot() {   # shot <name> <longest wait in seconds> [extra launch arguments]. The
 
 shot empty 90                                   # first start is slow, and there are no videos yet
 shot videos 90 -uitest                          # -uitest adds the two sample clips
-for s in select add sort downloads trash player-plain player player-menu player-boost player-checkpoints player-clean player-blur player-lock queue settings; do
+for s in select add sort downloads item player-plain player player-menu player-boost player-checkpoints player-clean player-blur player-lock queue settings intro; do
   shot "$s" 60 -uitest
 done
 shot selftest 150 -uitest
 shot x-live 60 -uitest                          # after the self-test, so "already saved" shows
-shot deleted 60 -uitest                         # last, because it really moves a video to the trash
+shot folders 60 -uitest                         # from here on the screens really change the saved videos
+shot trash 60 -uitest
+shot deleted 60 -uitest
 
 DATA=$(xcrun simctl get_app_container "$UDID" $ID data)
 cp "$DATA/Library/Caches/selftest.txt" "$OUT/selftest.txt" 2>/dev/null || echo "FAIL the self-test wrote no result" > "$OUT/selftest.txt"
