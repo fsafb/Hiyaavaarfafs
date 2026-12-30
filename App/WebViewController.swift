@@ -104,6 +104,9 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         case "restore":
             store.restore(ids)
             reply(id, ["ok": true])
+        case "emptyTrash":
+            store.emptyTrash()
+            reply(id, ["ok": true])
         case "info":
             let info = Bundle.main.infoDictionary
             reply(id, ["version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?"])
@@ -210,6 +213,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
         guard !results.isEmpty else { finishPick(added: 0); return }
+        send("importing", ["count": results.count])          // copying out of Photos can take a while
         let collected = Collected()
         let group = DispatchGroup()
         for result in results {

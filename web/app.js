@@ -14,9 +14,9 @@
   $('dim').onclick = UI.closeSheets;
   document.querySelectorAll('[data-a=cancel]').forEach(b => { b.onclick = UI.closeSheets; });
   let toastTimer = null, undoFn = null;
-  function toast(text, undo) {
+  function toast(text, undo, ms) {
     $('toastText').textContent = text; undoFn = undo || null; $('toastUndo').hidden = !undo; $('toast').hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, undo ? 6000 : 2500);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, ms || (undo ? 6000 : 2500));
   }
   $('toastUndo').onclick = () => { $('toast').hidden = true; if (undoFn) undoFn(); };
 
@@ -66,8 +66,16 @@
     render();
     const st = await Native.call('storage');
     if (st && st.used != null) { $('storText').textContent = size(st.used) + ' used'; $('storBar').style.width = Math.max(2, st.used / (st.used + st.free) * 100) + '%'; }
+    const tn = st && st.trashCount || 0;
+    $('trash').hidden = !tn; $('trashText').textContent = 'Trash: ' + tn + (tn === 1 ? ' video, ' : ' videos, ') + size(st && st.trashBytes || 0);
   }
   Native.on('library', refresh);
+  Native.on('importing', d => toast('Adding ' + d.count + (d.count === 1 ? ' video…' : ' videos…'), null, 120000));   // big videos from Photos take a while
+  $('trashEmpty').onclick = () => {
+    $('cTitle').textContent = 'Empty the trash?'; $('cText').textContent = 'The deleted videos are removed for good. This can\'t be undone.'; $('cYes').textContent = 'Delete for good';
+    $('cYes').onclick = async () => { UI.closeSheets(); await Native.call('emptyTrash'); $('toast').hidden = true; await refresh(); toast('Trash emptied'); };
+    UI.openSheet('confirmSheet');
+  };
 
   // ---------- actions ----------
   $('addBtn').innerHTML = I('plus') + 'Add video'; $('emptyAdd').innerHTML = I('plus') + 'Add video';
@@ -128,6 +136,7 @@
     else if (h === 'sort') $('sortBtn').onclick();
     else if (h === 'downloads') UI.setTab('dl');
     else if (h === 'x-live') { UI.setTab('dl'); Downloads.get(Downloads.TEST_POST); }
+    else if (h === 'trash') $('trashEmpty').onclick();
     else if (h === 'deleted') { setSelecting(true); sel.add(sorted()[0].id); await $('deleteBtn').onclick(); }
     else if (h.startsWith('player') || h === 'queue' || h === 'settings') {
       if (!wide) return;
@@ -150,6 +159,7 @@
       if (a && a.length) {
         ok('video has a file address', typeof a[0].src === 'string' && a[0].src.length > 0, a[0].src);
         await Native.call('trash', { ids: [a[0].id] }); const b = await Native.call('list'); ok('trash hides a video', b.length === a.length - 1);
+        const t = await Native.call('storage'); ok('trash is counted', t.trashCount === 1 && t.trashBytes > 0, JSON.stringify(t));
         await Native.call('restore', { ids: [a[0].id] }); const c = await Native.call('list'); ok('undo brings it back', c.length === a.length);
         await new Promise(r => setTimeout(r, 2500)); const d = await Native.call('list');
         ok('duration was read', d.every(v => v.duration > 0), d.map(v => v.duration).join(', '));

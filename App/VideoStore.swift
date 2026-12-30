@@ -68,7 +68,8 @@ final class VideoStore: @unchecked Sendable {
         let used = items.filter { $0.trashedAt == nil }.reduce(Int64(0)) { $0 + $1.size }
         let free: Int64 = (try? videosDir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
             .volumeAvailableCapacityForImportantUsage ?? 0
-        return ["used": used, "free": free]
+        let trashed = items.filter { $0.trashedAt != nil }
+        return ["used": used, "free": free, "trashCount": trashed.count, "trashBytes": trashed.reduce(Int64(0)) { $0 + $1.size }]
     }
 
     /// Links with readable file names for the share sheet. They point at the same data, so nothing is copied.
@@ -106,10 +107,17 @@ final class VideoStore: @unchecked Sendable {
 
     /// Videos that sat in the trash for 30 days are removed for good.
     func purgeOldTrash() {
-        let limit = Date().timeIntervalSince1970 - 30 * 86400
-        let old = items.filter { ($0.trashedAt ?? .infinity) < limit }
-        guard !old.isEmpty else { return }
-        for v in old {
+        removeTrashed(before: Date().timeIntervalSince1970 - 30 * 86400)
+    }
+
+    func emptyTrash() {
+        removeTrashed(before: .infinity)
+    }
+
+    private func removeTrashed(before limit: Double) {
+        let gone = items.filter { ($0.trashedAt ?? .infinity) < limit }
+        guard !gone.isEmpty else { return }
+        for v in gone {
             try? FileManager.default.removeItem(at: videosDir.appendingPathComponent(v.file))
             try? FileManager.default.removeItem(at: thumbsDir.appendingPathComponent(v.id + ".jpg"))
         }

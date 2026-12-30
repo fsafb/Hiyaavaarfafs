@@ -39,7 +39,7 @@ shot() {   # shot <name> <seconds to wait> [extra launch arguments]
 
 shot empty 20                                   # first start is slow, and there are no videos yet
 shot videos 12 -uitest                          # -uitest adds the two sample clips
-for s in select add sort downloads player-plain player player-menu player-boost player-checkpoints player-clean player-lock queue settings; do
+for s in select add sort downloads trash player-plain player player-menu player-boost player-checkpoints player-clean player-lock queue settings; do
   shot "$s" 7 -uitest -screen "$s"
 done
 shot selftest 60 -uitest -screen selftest

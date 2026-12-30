@@ -39,7 +39,8 @@
       case 'list': return fake.filter(v => !v.trashed);
       case 'trash': pick(a.ids).forEach(v => v.trashed = true); return { ok: true };
       case 'restore': pick(a.ids).forEach(v => v.trashed = false); return { ok: true };
-      case 'storage': return { used: fake.filter(v => !v.trashed).reduce((s, v) => s + v.size, 0), free: 40e9 };
+      case 'storage': { const t = fake.filter(v => v.trashed); return { used: fake.filter(v => !v.trashed).reduce((s, v) => s + v.size, 0), free: 40e9, trashCount: t.length, trashBytes: t.reduce((s, v) => s + v.size, 0) }; }
+      case 'emptyTrash': fake = fake.filter(v => !v.trashed); return { ok: true };
       case 'info': return { version: 'dev', build: 'browser' };
       case 'share': case 'bars': return { ok: true };
       case 'poke': setTimeout(() => window.__native.event('library', null), 0); return { ok: true };

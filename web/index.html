@@ -29,6 +29,10 @@
       <button class="btn sm sq" id="catchX" aria-label="Dismiss"></button>
     </div>
     <div class="card stor" id="stor"><span id="storText"></span><span class="m"><i id="storBar"></i></span></div>
+    <div class="card catch" id="trash" hidden>
+      <div class="g"><b id="trashText"></b><small>Deleted videos stay for 30 days, then go for good.</small></div>
+      <button class="btn sm red" id="trashEmpty">Empty</button>
+    </div>
     <div class="vgrid" id="grid"></div>
     <div class="empty2" id="empty" hidden>
       <div id="emptyBunny"></div>
@@ -115,6 +119,12 @@
   <div class="grab"></div><h2>Choose quality</h2>
   <p class="warn" id="qWarn" hidden>You already saved this one. Picking a quality saves it again.</p>
   <div class="card" id="qList"></div>
+  <button class="txtbtn" data-a="cancel">Cancel</button>
+</section>
+<section class="msheet" id="confirmSheet" hidden>
+  <div class="grab"></div><h2 id="cTitle"></h2>
+  <p class="warn" id="cText"></p>
+  <button class="btn red tall wide" id="cYes"></button>
   <button class="txtbtn" data-a="cancel">Cancel</button>
 </section>
 <section class="msheet" id="sortSheet" hidden>
