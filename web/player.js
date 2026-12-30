@@ -17,6 +17,8 @@
   let boost = parseFloat(load('boost', '2')); if (isNaN(boost)) boost = 2;
   let mixOn = load('mix', 'false') === 'true';
   let speed = 1, locked = false, clean = false, dragging = false, shown = false, lastT = 0, pinned = false;
+  let zoom = 1, panX = 0, panY = 0, blurOn = load('blur', 'off') === 'on', frame = 0;
+  const blur = $('backdrop'), bctx = blur.getContext('2d');
   const cur = () => queue[qi];
 
   // ---------- icons that never change ----------
@@ -39,7 +41,9 @@
   function layout() {
     const W = innerWidth, H = innerHeight, a = angle(), side = a % 180 !== 0, bw = side ? H : W, bh = side ? W : H, s = video.style;
     s.left = (W - bw) / 2 + 'px'; s.top = (H - bh) / 2 + 'px'; s.width = bw + 'px'; s.height = bh + 'px';
-    s.transform = a ? 'rotate(' + a + 'deg)' : 'none'; s.objectFit = objFit(bw, bh);
+    s.transform = ((zoom > 1 ? 'translate(' + panX + 'px,' + panY + 'px) ' : '') + (a ? 'rotate(' + a + 'deg) ' : '') + (zoom > 1 ? 'scale(' + zoom + ')' : '')).trim() || 'none';
+    s.objectFit = objFit(bw, bh);
+    blur.style.display = blurOn && s.objectFit === 'contain' ? 'block' : 'none';
     $('rotBtn').textContent = rot === 'auto' ? 'Auto' : rot + '°';
   }
   addEventListener('resize', layout);
@@ -79,6 +83,7 @@
   function playItem(i) {
     qi = (i + queue.length) % queue.length;
     const it = cur();
+    zoom = 1; panX = panY = 0; bctx.clearRect(0, 0, 32, 32);
     video.src = it.src; video.playbackRate = speed;
     $('pName').textContent = it.name;
     lastT = 0; paint(0); badges();
@@ -117,6 +122,9 @@
     if (it && it.cp.length === 2 && !video.seeking && lastT < it.cp[1] && t >= it.cp[1]) video.currentTime = it.cp[0];   // played into checkpoint 2; a jump by hand doesn't count
     lastT = t;
     if (!dragging) paint(t);
+    if (++frame % 8 === 0 && blur.style.display === 'block' && video.readyState >= 2) {      // a tiny, heavily blurred copy of the picture behind the video
+      bctx.save(); bctx.translate(16, 16); bctx.rotate(angle() * Math.PI / 180); bctx.drawImage(video, -24, -24, 48, 48); bctx.restore();
+    }
     $('bigPlay').innerHTML = I(video.paused ? 'play' : 'pause');
     requestAnimationFrame(tick);
   }
@@ -170,19 +178,43 @@
 
   // ---------- touches on the video ----------
   let down = null, lastTap = 0, tapTimer = null, toggled = false, holdTimer = null, holding = false, unlockTimer = null;
+  const fingers = new Map(); let pinch = null;                // two fingers zoom, one finger moves the zoomed picture
+  const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+  function clampPan() { const mx = (zoom - 1) * innerWidth / 2, my = (zoom - 1) * innerHeight / 2; panX = clamp(panX, -mx, mx); panY = clamp(panY, -my, my); }
+  function lift(e) {
+    fingers.delete(e.pointerId);
+    if (!pinch || fingers.size >= 2) return false;
+    pinch = null;
+    if (zoom < 1.08) { zoom = 1; panX = panY = 0; layout(); }
+    ptoast(zoom > 1 ? zoom.toFixed(1) + 'x zoom' : 'Normal size');
+    return true;
+  }
   gest.addEventListener('pointerdown', e => {
     if (locked) { $('unlock').hidden = false; clearTimeout(unlockTimer); unlockTimer = setTimeout(() => { $('unlock').hidden = true; }, 3000); return; }
     setupAudio();
-    down = { x: e.clientX, y: e.clientY };
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size >= 2) {                                    // second finger: this is a pinch, not a tap or a hold
+      clearTimeout(holdTimer); down = null; if (holding) { holding = false; video.playbackRate = speed; }
+      if (fingers.size === 2) pinch = { d: spread(), z: zoom };
+      return;
+    }
+    down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY };
     holdTimer = setTimeout(() => { if (down) { holding = true; video.playbackRate = 2; ptoast('2x while you hold'); } }, 450);
   });
-  gest.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) clearTimeout(holdTimer); });
-  gest.addEventListener('pointercancel', () => { clearTimeout(holdTimer); down = null; if (holding) { holding = false; video.playbackRate = speed; } });
+  gest.addEventListener('pointermove', e => {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && fingers.size === 2) { zoom = clamp(pinch.z * spread() / pinch.d, 1, 4); clampPan(); layout(); return; }
+    if (!down) return;
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) clearTimeout(holdTimer);
+    if (zoom > 1 && !holding) { panX += e.clientX - down.lx; panY += e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY; clampPan(); layout(); }
+  });
+  gest.addEventListener('pointercancel', e => { lift(e); clearTimeout(holdTimer); down = null; if (holding) { holding = false; video.playbackRate = speed; } });
   gest.addEventListener('pointerup', e => {
     clearTimeout(holdTimer);
-    if (!down) return;
+    if (lift(e) || !down) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y; down = null;
     if (holding) { holding = false; video.playbackRate = speed; return; }
+    if (zoom > 1 && Math.hypot(dx, dy) > 12) return;            // that was moving the zoomed picture
     if (Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.5) { dy < 0 ? next() : prev(); return; }   // swipe up: next, down: previous
     if (Math.hypot(dx, dy) > 12) return;
     if (clean) { setClean(false); return; }
@@ -237,13 +269,14 @@
     seg('fitSeg', () => fit, v => { fit = v; save('fit', v); layout(); });
     seg('startSeg', () => startSound, v => { startSound = v; save('startsound', v); });
     seg('skipSeg', () => skipAhead, v => { skipAhead = +v; save('skip', v); });
+    seg('blurSeg', () => blurOn ? 'on' : 'off', v => { blurOn = v === 'on'; save('blur', v); layout(); });
   }
 
   // ---------- open and close ----------
   function open(items, index) {
     queue = items.map(it => ({ id: it.id, name: it.name, src: it.src, cp: [] }));
     if (!queue.length) return;
-    isOpen = true; locked = false; clean = false; speed = 1; $('speedVal').textContent = 'Normal';
+    isOpen = true; locked = false; clean = false; speed = 1; fingers.clear(); pinch = null; $('speedVal').textContent = 'Normal';
     $('player').classList.remove('clean'); $('unlock').hidden = true;
     UI.showView('player');
     Native.call('bars', { hidden: true });
@@ -266,5 +299,5 @@
     const an = ctx.createAnalyser(), data = new Uint8Array(an.fftSize); gain.connect(an);
     return new Promise(r => setTimeout(() => { an.getByteTimeDomainData(data); gain.disconnect(an); r(Math.max(...data) - Math.min(...data)); }, 700));
   }
-  window.Player = { open, close, _test: { level, audio: () => ctx ? ctx.state : 'none', pin: () => { pinned = true; }, show, setClean, setLocked, checkpoint, openMenu: () => $('moreBtn').onclick(), openBoost: () => $('volBtn').onclick(), openQueue: () => $('queueBtn').onclick(), openSettings: () => { renderSettings(); UI.openSheet('setSheet'); }, seek: t => new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = t; }) } };
+  window.Player = { open, close, _test: { set: o => { if (o.rot) rot = o.rot; if (o.fit) fit = o.fit; if (o.blur) blurOn = o.blur === 'on'; layout(); }, zoom: () => [zoom, panX, panY], level, audio: () => ctx ? ctx.state : 'none', pin: () => { pinned = true; }, show, setClean, setLocked, checkpoint, openMenu: () => $('moreBtn').onclick(), openBoost: () => $('volBtn').onclick(), openQueue: () => $('queueBtn').onclick(), openSettings: () => { renderSettings(); UI.openSheet('setSheet'); }, seek: t => new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = t; }) } };
 })();

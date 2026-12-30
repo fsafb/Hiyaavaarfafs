@@ -66,7 +66,7 @@
 
 <!-- ============ Player ============ -->
 <main id="player" class="view">
-  <div id="stage"><video id="video" playsinline webkit-playsinline preload="auto"></video></div>
+  <div id="stage"><canvas id="backdrop" width="32" height="32"></canvas><video id="video" playsinline webkit-playsinline preload="auto"></video></div>
   <div id="gest"></div>
   <div class="chrome" id="chrome">
     <div class="ptop solid">
@@ -140,7 +140,8 @@
 <section class="msheet" id="setSheet" hidden>
   <div class="grab"></div><h2>Player settings</h2>
   <div class="sec">Picture</div>
-  <div class="card padc"><div class="lbl">How the video fills the screen</div><div class="seg full" id="fitSeg"><button data-v="auto">Auto</button><button data-v="fill">Fill</button><button data-v="fit">Fit</button></div></div>
+  <div class="card padc"><div class="lbl">How the video fills the screen</div><div class="seg full" id="fitSeg"><button data-v="auto">Auto</button><button data-v="fill">Fill</button><button data-v="fit">Fit</button></div>
+    <div class="lbl lbl2">Blurred background instead of black bars</div><div class="seg full" id="blurSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
   <div class="sec">Sound</div>
   <div class="card padc"><div class="lbl">Sound when a video starts</div><div class="seg full" id="startSeg"><button data-v="on">With sound</button><button data-v="keep">Same as last</button><button data-v="off">Muted</button></div></div>
   <div class="sec">Skipping</div>

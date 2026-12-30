@@ -149,6 +149,7 @@
       else if (h === 'player-boost') T.openBoost();
       else if (h === 'player-checkpoints') { await T.seek(1); T.checkpoint(); await T.seek(3); T.checkpoint(); T.show(true); }
       else if (h === 'player-clean') T.setClean(true);
+      else if (h === 'player-blur') T.set({ blur: 'on', fit: 'fit', rot: '0' });
       else if (h === 'player-lock') T.setLocked(true);
       else if (h === 'queue') T.openQueue();
       else if (h === 'settings') T.openSettings();
