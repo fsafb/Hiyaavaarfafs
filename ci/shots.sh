@@ -76,7 +76,33 @@ done
 DATA=$(xcrun simctl get_app_container "$UDID" $ID data)
 cp "$DATA/Library/Caches/selftest.txt" "$OUT/selftest.txt" 2>/dev/null || echo "FAIL the self-test wrote no result" > "$OUT/selftest.txt"
 cp "$DATA/Library/Caches/selftest-web.txt" "$OUT/selftest-web.txt" 2>/dev/null || echo "FAIL the browser self-test wrote no result" > "$OUT/selftest-web.txt"
+cp "$DATA/Library/Caches/problem.txt" "$OUT/problem.txt" 2> /dev/null
+
+# Updating over the build that is on the phone (0.2, build 8): its saved list has the older format, without folders.
+# A fresh copy of the app gets such a list and an old copy of the pages before its first start; then it must open the
+# old video, be able to change it (move it into a folder) and have replaced the old pages.
+xcrun simctl terminate "$UDID" $ID > /dev/null 2>&1
+xcrun simctl uninstall "$UDID" $ID
+xcrun simctl install "$UDID" "$APP"
+NEW=$(xcrun simctl get_app_container "$UDID" $ID data)
+OLD="$NEW/Library/Application Support/Hiyaa"
+mkdir -p "$OLD/videos" "$OLD/thumbs" "$OLD/web"
+cp ci/fixtures/clip.mp4 "$OLD/videos/old-one.mp4"
+echo '[{"id":"old-one","name":"saved by build 8","file":"old-one.mp4","size":73751,"duration":3,"width":320,"height":180,"added":1798600000,"hasThumb":false,"source":"x:123:0"}]' > "$OLD/index.json"
+echo "0.2 (8)" > "$OLD/web/build.txt"; echo "old page" > "$OLD/web/index.html"
+xcrun simctl launch "$UDID" $ID -screen folders > /dev/null
+for i in $(seq 1 90); do [ -f "$NEW/Library/Caches/ready.txt" ] && break; sleep 1; done
+sleep 2
+xcrun simctl io "$UDID" screenshot "$OUT/screens/update.png" > /dev/null 2>&1
+sips -Z 1300 "$OUT/screens/update.png" > /dev/null 2>&1
+if [ -f "$NEW/Library/Caches/ready.txt" ] && grep -q '"folder":"Study"' "$OLD/index.json" && grep -q '"old-one"' "$OLD/index.json" \
+   && [ -f "$OLD/videos/old-one.mp4" ] && ! grep -q "old page" "$OLD/web/index.html"; then
+  echo "PASS an update over the older build keeps its video, can change it, and replaces the old pages" > "$OUT/update.txt"
+else
+  { echo "FAIL the update over the older build did not go as expected"; cat "$OLD/index.json"; ls "$OLD" "$OLD/videos"; head -c 200 "$OLD/web/index.html"; } > "$OUT/update.txt" 2>&1
+fi
+
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1
-cat "$OUT/selftest.txt" "$OUT/selftest-web.txt"
-cp "$DATA/Library/Caches/problem.txt" "$OUT/problem.txt" 2> /dev/null && cat "$OUT/problem.txt"
-if grep -q "^FAIL" "$OUT/selftest.txt" "$OUT/selftest-web.txt" || grep -q "ready no" "$OUT/simulator.txt"; then exit 1; fi
+cat "$OUT/selftest.txt" "$OUT/selftest-web.txt" "$OUT/update.txt"
+[ -f "$OUT/problem.txt" ] && cat "$OUT/problem.txt"
+if grep -q "^FAIL" "$OUT/selftest.txt" "$OUT/selftest-web.txt" "$OUT/update.txt" || grep -q "ready no" "$OUT/simulator.txt"; then exit 1; fi
