@@ -1,7 +1,8 @@
 name: Build
 
-# Builds Hiyaa on a Mac, tries it in an iPhone simulator and saves the results
+# Builds Hiyaa on a Mac, tries it in iPhone simulators and saves the results
 # (pictures of every screen, the self-test, the build messages and Hiyaa.ipa) on the branch "ci-results".
+# A second job repeats the simulator test on an older iOS and saves to "ci-results-older".
 on:
   push:
     branches: [main, "build-*"]
@@ -26,20 +27,8 @@ jobs:
           mkdir -p results
           { sw_vers; xcodebuild -version; xcrun simctl list runtimes; } 2>&1 | tee results/tools.txt
 
-      - name: Make the Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate 2>&1 | tee results/xcodegen.txt
-
       - name: Build for the simulator
-        run: |
-          set -o pipefail
-          xcodebuild -project Hiyaa.xcodeproj -scheme Hiyaa -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath dd ARCHS=arm64 \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} build > sim-build.log 2>&1 || status=$?
-          grep -E "error|warning: |BUILD (SUCCEEDED|FAILED)" sim-build.log | sort -u | head -200 > results/sim-build.txt || true
-          tail -40 sim-build.log >> results/sim-build.txt
-          exit ${status:-0}
+        run: ci/build-sim.sh ${{ github.run_number }}
 
       - name: Try it in the simulator
         run: ci/shots.sh dd/Build/Products/Debug-iphonesimulator/Hiyaa.app results
@@ -47,13 +36,11 @@ jobs:
       - name: Build for the iPhone
         if: ${{ !cancelled() }}
         run: |
-          set -o pipefail
           xcodebuild -project Hiyaa.xcodeproj -scheme Hiyaa -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} build > ios-build.log 2>&1 || status=$?
           grep -E "error|BUILD (SUCCEEDED|FAILED)" ios-build.log | sort -u | head -200 > results/ios-build.txt || true
-          tail -20 ios-build.log >> results/ios-build.txt
           if [ -z "${status:-}" ]; then
             mkdir Payload && cp -R dd/Build/Products/Release-iphoneos/Hiyaa.app Payload/
             zip -qry results/Hiyaa.ipa Payload
@@ -65,11 +52,34 @@ jobs:
         if: ${{ always() }}
         env:
           TOKEN: ${{ github.token }}
+        run: ci/save.sh ci-results
+
+  older-ios:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for the simulator
+        run: ci/build-sim.sh ${{ github.run_number }}
+
+      - name: Get an older iOS for the simulator
         run: |
-          mkdir -p results && cd results
-          echo "commit $GITHUB_SHA, branch $GITHUB_REF_NAME, run $GITHUB_RUN_NUMBER" > run.txt
-          git init -q -b ci-results
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -qm "Results of run $GITHUB_RUN_NUMBER ($GITHUB_SHA)"
-          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-results
+          for v in 18.6 18.5 18.4 18.2 17.5; do
+            if xcodebuild -downloadPlatform iOS -buildVersion $v > download.log 2>&1; then echo "downloaded iOS $v" >> results/older-ios.txt; break; fi
+            echo "iOS $v: $(tail -2 download.log | tr '\n' ' ')" >> results/older-ios.txt
+          done
+          xcrun simctl list runtimes >> results/older-ios.txt
+          RUNTIME=$(xcrun simctl list runtimes -j | python3 -c 'import json, sys; r = [x["identifier"] for x in json.load(sys.stdin)["runtimes"] if x.get("isAvailable") and x["version"].split(".")[0] in ("17", "18")]; print(r[0] if r else "")')
+          cat results/older-ios.txt
+          test -n "$RUNTIME"
+          echo "SIM_UDID=$(xcrun simctl create hiyaa-older 'iPhone 15 Pro' "$RUNTIME")" >> "$GITHUB_ENV"
+
+      - name: Try it in the simulator
+        run: ci/shots.sh dd/Build/Products/Debug-iphonesimulator/Hiyaa.app results
+
+      - name: Save the results
+        if: ${{ always() }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: ci/save.sh ci-results-older

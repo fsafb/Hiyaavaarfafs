@@ -5,7 +5,10 @@ set -uo pipefail
 APP="$1"; OUT="$2"; ID=app.hiyaa.Hiyaa
 mkdir -p "$OUT/screens"
 
-UDID=$(xcrun simctl list devices available -j | python3 -c '
+if [ -n "${SIM_UDID:-}" ]; then
+  UDID="$SIM_UDID $(xcrun simctl list devices | grep "$SIM_UDID" | head -1 | xargs)"      # a simulator the build chose
+else
+  UDID=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 best = None
 for runtime, devices in sorted(json.load(sys.stdin)["devices"].items()):       # the newest iOS comes last
@@ -14,6 +17,7 @@ for runtime, devices in sorted(json.load(sys.stdin)["devices"].items()):       #
     plain = [d for d in phones if "Max" not in d["name"] and "Plus" not in d["name"]]
     if phones: best = (plain or phones)[0], runtime
 if best: print(best[0]["udid"], best[0]["name"], best[1].split(".")[-1])')
+fi
 if [ -z "$UDID" ]; then echo "No iPhone simulator found on this machine" | tee "$OUT/simulator.txt"; exit 1; fi
 echo "Simulator: $UDID" | tee "$OUT/simulator.txt"
 UDID=${UDID%% *}
