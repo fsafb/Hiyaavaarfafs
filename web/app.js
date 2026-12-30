@@ -296,6 +296,18 @@
         ok('the original is still there', (await Native.call('list')).some(x => x.id === long.id && x.duration === long.duration));
         if (made) { await Native.call('trash', { ids: [made.id] }); await Native.call('purge', { ids: [made.id] }); }   // the later screens expect the two sample clips
       }
+      if (long) {                                          // the trim screen itself: older iPhones show nothing of a video that never played
+        Premium._test.grant(); Premium.trim(long); await new Promise(r => setTimeout(r, 3000));
+        const tv = $('trimVideo'), look = () => { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'); x.drawImage(tv, 0, 0, 16, 16); return [...x.getImageData(0, 0, 16, 16).data].filter((v, i) => i % 4 < 3 && v > 40).length; };
+        try {
+          const lit = look();
+          ok('the trim preview shows a picture', lit > 30 && tv.paused && !tv.muted, lit + ' bright values in a 16x16 copy, paused ' + tv.paused + ', muted ' + tv.muted);
+          await new Promise(r => { tv.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000); tv.currentTime = Math.min(3, long.duration / 2); });
+          await new Promise(r => setTimeout(r, 500));
+          ok('and still after moving to another spot', look() > 30, look() + ' bright values');
+        } catch (e) { out.push('NOTE the trim preview could not be read back here (' + e.message + '); see the picture of the trim screen instead'); }
+        $('trimX').onclick(); Premium._test.clear(); await new Promise(r => setTimeout(r, 500));
+      }
       const face = await Native.call('faceID', { reason: 'Self-test' });
       ok('Face ID answers', face && typeof face.ok === 'boolean', JSON.stringify(face));
       const buzz = await Native.call('haptic', { kind: 'error' }), sound = await Native.call('paySuccess');

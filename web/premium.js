@@ -190,7 +190,12 @@
     tv.muted = false; tv.src = v.src; tv.load();
     UI.openPage('trimPage'); paintTrim(); cancelAnimationFrame(loop); loop = requestAnimationFrame(trimTick);
   }
-  tv.addEventListener('loadedmetadata', () => { dur = isFinite(tv.duration) ? tv.duration : 0; a = 0; b = dur; paintTrim(); });
+  tv.addEventListener('loadedmetadata', () => {
+    dur = isFinite(tv.duration) ? tv.duration : 0; a = 0; b = dur; paintTrim();
+    // iPhones before iOS 26 show nothing of a video that has never played: a silent blink of playing brings up the picture
+    tv.muted = true;
+    tv.play().then(() => { tv.pause(); tv.currentTime = a; tv.muted = false; }).catch(() => { tv.muted = false; });
+  });
   function closeTrim() { clip = null; cancelAnimationFrame(loop); tv.pause(); tv.removeAttribute('src'); tv.load(); UI.closePage('trimPage'); }
   $('trimX').innerHTML = I('x'); $('trimX').onclick = closeTrim;
   $('trimPlay').onclick = () => { if (!dur) return; if (tv.paused) { if (tv.currentTime < a || tv.currentTime >= b - 0.05) tv.currentTime = a; tv.play().catch(() => {}); } else tv.pause(); };
