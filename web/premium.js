@@ -168,7 +168,7 @@
 
   // ---------- trimming: cut the start and the end, save the rest as a new clip ----------
   const tv = $('trimVideo'), bar = $('trimBar');
-  let clip = null, a = 0, b = 0, dur = 0, grip = null, loop = 0, saving = false, hintTimer = null, priming = false;
+  let clip = null, a = 0, b = 0, dur = 0, grip = null, loop = 0, saving = false, hintTimer = null, priming = false, head = 0;
   const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
   function paintTrim() {
     const pc = t => (dur ? t / dur * 100 : 0) + '%';
@@ -195,11 +195,15 @@
     dur = isFinite(tv.duration) ? tv.duration : 0; a = 0; b = dur; paintTrim();
     // Some iPhones show nothing of a video that has never played. A silent moment of playing brings up the picture;
     // then the video goes back to the start handle, and only after that the sound is switched on again.
-    const mine = clip; priming = true;
+    // In some videos the first picture is due a moment after the start; before it there is nothing to show.
+    // The playing notes when the first picture came ("head"), and the preview never rests before that.
+    const mine = clip; priming = true; head = 0;
+    let first = -1;
+    if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback((now, m) => { first = m.mediaTime; });
     tv.muted = true;
     try { await tv.play(); await once('timeupdate', 800); } catch (e) {}
     tv.pause(); await once('pause', 300);
-    if (clip === mine) { tv.currentTime = a; await once('seeked', 1500); }
+    if (clip === mine) { head = first > 0 && first < 1 ? first + 0.001 : 0; tv.currentTime = Math.max(a, head); await once('seeked', 1500); }
     if (clip === mine) tv.muted = false;
     priming = false;
   });
@@ -212,10 +216,10 @@
     el.addEventListener('pointermove', e => {
       if (grip !== id) return;
       const r = bar.getBoundingClientRect(), t = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * dur, gap = Math.min(1, dur / 2);   // at least a second stays
-      if (id === 'trimA') { a = Math.min(t, b - gap); tv.currentTime = a; } else { b = Math.max(t, a + gap); tv.currentTime = Math.max(a, b - 0.05); }
+      if (id === 'trimA') { a = Math.min(t, b - gap); tv.currentTime = Math.max(a, head); } else { b = Math.max(t, a + gap); tv.currentTime = Math.max(a, b - 0.05); }
       paintTrim();
     });
-    const up = () => { if (grip === id) { grip = null; if (id === 'trimB') tv.currentTime = a; } };
+    const up = () => { if (grip === id) { grip = null; if (id === 'trimB') tv.currentTime = Math.max(a, head); } };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   });
   $('trimSave').onclick = async () => {
@@ -235,7 +239,7 @@
 
   Native.on('active', check);
   window.Premium = { active, need, open, trim, settingsRow, onChange: f => listeners.push(f), features: FEATURES,
-    _test: { clear: () => { Store.set('premium', null); clearTimeout(endTimer); changed(); },
+    _test: { head: () => head, clear: () => { Store.set('premium', null); clearTimeout(endTimer); changed(); },
       done: () => { mode = 'done'; draw(); confetti(); UI.openPage('premiumPage'); },
       grant: ms => { Store.set('premium', { until: now() + (ms || PLANS.week.ms), plan, card, bought: now() }); changed(); check(); }, check, get, until, state: () => mode, pay: paySheet, buy, getPremium, card: c => { card = c; }, plan: p => { plan = p; draw(); }, draw, trimState: () => ({ a, b, dur, saving, open: !!clip }) } };
   paintCrown(); check();

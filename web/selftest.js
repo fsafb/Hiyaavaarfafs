@@ -134,6 +134,18 @@ window.SelfTestWeb = async function (SITE) {
     await save('a web page instead of a video is refused', { url: SITE + 'tapped.html' }, { fail: /page instead of the video/ });
     await save('a missing piece list is refused', { url: SITE + 'no/nothing.m3u8', pieces: true }, { fail: /server said no \(404\)/ });
     await save('a live stream is not saved', { url: SITE + 'no/live.m3u8', pieces: true }, { fail: /live stream/ });
+    // the trim screen with a video that was put together from pieces: its first picture has to be up, not a black screen
+    const piece = (await Native.call('list')).filter(v => /^web:test:/.test(v.source)).sort((x, y) => y.added - x.added)[0];
+    if (piece) {
+      const tv = document.getElementById('trimVideo'), shown = [];
+      const watch = (now, m) => { shown.push(Math.round(m.mediaTime * 1000) / 1000); tv.requestVideoFrameCallback(watch); };
+      Premium._test.grant(); Premium.trim(piece); if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback(watch);
+      await wait(4500);
+      const last = shown.length ? shown[shown.length - 1] : -1;
+      ok('the trim screen shows the first picture of a video made from pieces', tv.paused && shown.length > 0 && last < 0.05 && Math.abs(tv.currentTime - last) < 0.05,
+        piece.name + ': position ' + tv.currentTime.toFixed(3) + ' s, pictures put on screen at ' + (shown.slice(-5).join(', ') || 'none seen') + ', first picture noted at ' + Premium._test.head().toFixed(3));
+      document.getElementById('trimX').onclick(); Premium._test.clear(); await wait(500);
+    }
     const stop = new Promise(r => { Native.on('download', d => { if (d.id === 'stopme' && d.state !== 'loading') r(d); }); setTimeout(() => r({ state: 'no answer' }), 15000); });
     await Native.call('download', { id: 'stopme', name: 'stop me', source: 'web:test:stop', referer: ref, url: SITE + 'ts/hi/index.m3u8', pieces: true });
     await Native.call('cancelDownload', { id: 'stopme' });
