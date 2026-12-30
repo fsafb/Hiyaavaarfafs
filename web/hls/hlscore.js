@@ -100,42 +100,87 @@ var HlsCore = (function () {
   function fixInit(init) {
     var b = new Uint8Array(init);
     function walk(from, to) {
-      for (var p = from; p + 8 <= to;) {
-        var size = (b[p] << 24 | b[p + 1] << 16 | b[p + 2] << 8 | b[p + 3]) >>> 0, type = String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]);
-        if (size < 8 || p + size > to) return;
-        if (type === 'moov' || type === 'trak' || type === 'mdia') walk(p + 8, p + size);
-        else if (b[p + 8] === 0 && (type === 'mvhd' || type === 'mdhd' || type === 'tkhd')) { var d = p + (type === 'tkhd' ? 28 : 24); b[d] = b[d + 1] = b[d + 2] = b[d + 3] = 0; }
-        p += size;
-      }
+      kids(b, from, to).forEach(function (x) {
+        if (x.type === 'moov' || x.type === 'trak' || x.type === 'mdia') walk(x.at + 8, x.end);
+        else if (b[x.at + 8] === 0 && (x.type === 'mvhd' || x.type === 'mdhd' || x.type === 'tkhd')) put32(b, x.at + (x.type === 'tkhd' ? 28 : 24), 0);
+      });
     }
     walk(0, b.length);
     return b;
   }
+  function u32(b, p) { return (b[p] << 24 | b[p + 1] << 16 | b[p + 2] << 8 | b[p + 3]) >>> 0; }
+  function put32(b, p, v) { b[p] = v >>> 24 & 255; b[p + 1] = v >>> 16 & 255; b[p + 2] = v >>> 8 & 255; b[p + 3] = v & 255; }   // a negative v is written the usual way (two's complement)
+  function name(b, p) { return String.fromCharCode(b[p], b[p + 1], b[p + 2], b[p + 3]); }
+  function kids(b, from, to) {                          // the boxes between two positions: [{ type, at, end }]
+    var list = [];
+    for (var p = from; p + 8 <= to;) { var n = u32(b, p); if (n < 8 || p + n > to) break; list.push({ type: name(b, p + 4), at: p, end: p + n }); p += n; }
+    return list;
+  }
+  function kid(b, box, type) { var l = kids(b, box.at + 8, box.end); for (var i = 0; i < l.length; i++) if (l[i].type === type) return l[i]; return null; }
+  function run(b, traf) {                               // how one part describes its pictures or sound frames
+    var tfhd = kid(b, traf, 'tfhd'), trun = kid(b, traf, 'trun'); if (!tfhd || !trun) return null;
+    var tf = u32(b, tfhd.at + 8) & 0xFFFFFF, flags = u32(b, trun.at + 8) & 0xFFFFFF, p = tfhd.at + 16;
+    if (tf & 1) p += 8; if (tf & 2) p += 4;
+    return { id: u32(b, tfhd.at + 12), tfhd: tfhd, tfdt: kid(b, traf, 'tfdt'), trun: trun, flags: flags, count: u32(b, trun.at + 12), each: tf & 8 ? u32(b, p) : 0,
+             first: trun.at + 16 + (flags & 1 ? 4 : 0) + (flags & 4 ? 4 : 0), step: 4 * ((flags >> 8 & 1) + (flags >> 9 & 1) + (flags >> 10 & 1) + (flags >> 11 & 1)) };
+  }
 
-  // The converter numbers the picture parts and the sound parts separately (0, 0, 1, 1 …). iOS stops reading at the first
-  // number that isn't higher than the one before, so every part gets the next number of one count, starting at 1.
-  // It also gets the mark "positions inside count from the start of this part", which is how they are already meant.
-  function renumber(b, count) {
-    for (var p = 0; p + 8 <= b.length;) {
-      var size = (b[p] << 24 | b[p + 1] << 16 | b[p + 2] << 8 | b[p + 3]) >>> 0;
-      if (size < 8 || p + size > b.length) break;
-      if (b[p + 4] === 0x6D && b[p + 5] === 0x6F && b[p + 6] === 0x6F && b[p + 7] === 0x66) {              // "moof"
-        for (var q = p + 8; q + 8 <= p + size;) {
-          var n = (b[q] << 24 | b[q + 1] << 16 | b[q + 2] << 8 | b[q + 3]) >>> 0, type = String.fromCharCode(b[q + 4], b[q + 5], b[q + 6], b[q + 7]);
-          if (n < 8) break;
-          if (type === 'mfhd') { count++; b[q + 12] = count >>> 24; b[q + 13] = count >>> 16 & 255; b[q + 14] = count >>> 8 & 255; b[q + 15] = count & 255; }
-          else if (type === 'traf' && String.fromCharCode(b[q + 12], b[q + 13], b[q + 14], b[q + 15]) === 'tfhd' && !(b[q + 19] & 1)) b[q + 17] |= 2;
-          q += n;
-        }
+  // Makes what the converter wrote readable and clean for iOS. Three things:
+  // 1. The converter numbers picture parts and sound parts separately (0, 0, 1, 1 …). iOS stops reading at the first number
+  //    that isn't higher than the one before, so every part gets the next number of one count, starting at 1. Each part also
+  //    gets the mark "positions inside count from the start of this part", which is how they are already meant.
+  // 2. Pictures are stored in another order than they are shown, so the first one is due a few hundredths of a second after
+  //    the clock starts ("lead"). Left like that, the video begins with nothing on screen. Every picture's show-time is
+  //    moved earlier by the lead, so the first picture is due at zero.
+  // 3. The sound is moved earlier by the same amount, as far as it can go (it cannot start before zero), to stay in step.
+  //    shortcut: where the sound would have to start before zero it ends up a few hundredths of a second late; cut the first sound frames instead if that is ever heard.
+  //    shortcut: after a jump the lead of the first clip is used for the second too; upgrade if clips with different picture orders turn up.
+  function tidy(b, st) {
+    var top = kids(b, 0, b.length);
+    top.forEach(function (moov) {                       // the start piece: which track is the picture, and how each track counts time
+      if (moov.type === 'moov') kids(b, moov.at + 8, moov.end).forEach(function (trak) {
+        var tkhd = trak.type === 'trak' && kid(b, trak, 'tkhd'), mdia = tkhd && kid(b, trak, 'mdia'), mdhd = mdia && kid(b, mdia, 'mdhd'), hdlr = mdia && kid(b, mdia, 'hdlr');
+        if (!mdhd || !hdlr) return;
+        var id = u32(b, tkhd.at + (b[tkhd.at + 8] ? 28 : 20));
+        st.scale[id] = u32(b, mdhd.at + (b[mdhd.at + 8] ? 28 : 20));
+        if (name(b, hdlr.at + 16) === 'vide') st.video = id;
+      });
+    });
+    var runs = [];
+    top.forEach(function (moof) {
+      if (moof.type !== 'moof') return;
+      kids(b, moof.at + 8, moof.end).forEach(function (box) {
+        if (box.type === 'mfhd') put32(b, box.at + 12, ++st.parts);
+        else if (box.type === 'traf') { var r = run(b, box); if (r) { if (!(b[r.tfhd.at + 11] & 1)) b[r.tfhd.at + 9] |= 2; runs.push(r); } }
+      });
+    });
+    runs.forEach(function (r) {                         // the lead: when the earliest picture of the very first part is due
+      if (st.lead >= 0 || r.id !== st.video || !(r.flags & 0x800)) return;
+      for (var k = 0, at = 0, min = Infinity; k < r.count; k++) {
+        var e = r.first + k * r.step, due = at + (u32(b, e + r.step - 4) | 0);
+        if (due < min) min = due;
+        at += r.flags & 0x100 ? u32(b, e) : r.each;
       }
-      p += size;
-    }
-    return count;
+      st.lead = isFinite(min) && min > 0 ? min : 0;
+    });
+    if (!(st.lead > 0)) return;
+    runs.forEach(function (r) {
+      if (r.id === st.video) {
+        if (!(r.flags & 0x800)) return;
+        b[r.trun.at + 8] = 1;                           // "show-times may lie before the stored order", the form iOS itself writes
+        for (var k = 0; k < r.count; k++) { var c = r.first + k * r.step + r.step - 4; put32(b, c, (u32(b, c) | 0) - st.lead); }
+      } else if (r.tfdt) {
+        var wide = b[r.tfdt.at + 8] === 1, p = r.tfdt.at + 12, t = wide ? u32(b, p) * 4294967296 + u32(b, p + 4) : u32(b, p);
+        if (st.shift[r.id] === undefined) st.shift[r.id] = Math.min(Math.round(st.lead * (st.scale[r.id] || 0) / (st.scale[st.video] || 90000)), t);
+        t -= st.shift[r.id];
+        if (wide) { put32(b, p, Math.floor(t / 4294967296)); put32(b, p + 4, t % 4294967296); } else put32(b, p, t);
+      }
+    });
   }
 
   // One per quality (and one more for a separate sound track). feed() takes a piece and returns the MP4 bytes to append.
   function Muxer() {
-    var kind = '', t = null, out = [], wroteInit = false, end = 0, parts = 0;
+    var kind = '', t = null, out = [], wroteInit = false, end = 0, st = { parts: 0, lead: -1, video: -1, scale: {}, shift: {} };
     function fresh(base) {
       t = new muxjs.mp4.Transmuxer({ baseMediaDecodeTime: base });
       t.on('data', function (seg) {
@@ -154,10 +199,10 @@ var HlsCore = (function () {
       if (!t) fresh(0); else if (jump) fresh(end);
       t.push(bytes); t.flush();
       var made = join(out); out = [];
-      parts = renumber(made, parts);
+      tidy(made, st);
       return made;
     };
   }
 
-  return { look: look, plan: plan, Muxer: Muxer, _test: { attrs: attrs, kindOf: kindOf, fixInit: fixInit, renumber: renumber } };
+  return { look: look, plan: plan, Muxer: Muxer, _test: { attrs: attrs, kindOf: kindOf, fixInit: fixInit, tidy: tidy } };
 })();

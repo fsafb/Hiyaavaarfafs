@@ -651,8 +651,8 @@ final class Blocker {
     private var lists: [String: WKContentRuleList] = [:]
     private(set) var report: [String] = []               // one line per list, for the self-test
     private(set) var ready = false
-    private var left = 0
     var onReady: (() -> Void)?
+    private var waiting: [(URL, String)] = []            // lists that still have to be looked up or made ready
 
     /// Compiles the bundled lists once per app version; later starts only look them up.
     func load() {
@@ -664,24 +664,31 @@ final class Blocker {
         store.getAvailableContentRuleListIdentifiers { old in
             for id in old ?? [] where !wanted.contains(id) { store.removeContentRuleList(forIdentifier: id) { _ in } }
         }
-        left = files.count
-        if left == 0 { ready = true; return }
-        let done: (String, WKContentRuleList?, String) -> Void = { [weak self] id, list, note in
+        waiting = Array(zip(files, wanted))
+        if waiting.isEmpty { ready = true; return }
+        // One list after the other, and only once the app is up: making a big list ready takes a few seconds of hard
+        // work the first time after an install, and that should not get in the way of the app starting.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.next(store) }
+    }
+
+    private func next(_ store: WKContentRuleListStore) {
+        guard !waiting.isEmpty else { ready = true; onReady?(); return }
+        let (file, id) = waiting.removeFirst()
+        store.lookUpContentRuleList(forIdentifier: id) { [weak self] found, _ in
             guard let self = self else { return }
-            if let list = list { self.lists[id] = list }
-            self.report.append(id + ": " + note)
-            self.left -= 1
-            if self.left == 0 { self.ready = true; self.onReady?() }
-        }
-        for (file, id) in zip(files, wanted) {
-            store.lookUpContentRuleList(forIdentifier: id) { found, _ in
-                if let found = found { done(id, found, "ready"); return }
-                DispatchQueue.global(qos: .utility).async {
-                    let text = (try? String(contentsOf: file, encoding: .utf8)) ?? "[]"
-                    DispatchQueue.main.async {
-                        store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: text) { made, error in
-                            done(id, made, made != nil ? "compiled" : "failed: " + (error?.localizedDescription ?? "unknown"))
-                        }
+            if let found = found {
+                self.lists[id] = found
+                self.report.append(id + ": ready")
+                self.next(store)
+                return
+            }
+            DispatchQueue.global(qos: .utility).async {
+                let text = (try? String(contentsOf: file, encoding: .utf8)) ?? "[]"
+                DispatchQueue.main.async {
+                    store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: text) { made, error in
+                        if let made = made { self.lists[id] = made }
+                        self.report.append(id + ": " + (made != nil ? "compiled" : "failed: " + (error?.localizedDescription ?? "unknown")))
+                        self.next(store)
                     }
                 }
             }

@@ -113,24 +113,30 @@ window.SelfTestWeb = async function (SITE) {
       const d = await end;
       if (want.fail) { ok(label, d.state === 'failed' && want.fail.test(d.reason || ''), d.state + (d.reason ? ' (' + d.reason + ')' : '')); return; }
       const got = await until(async () => { const v = (await Native.call('list')).find(x => x.source === source); return v && v.duration > 0 ? v : null; }, 12000);
-      let tracks = '';
-      if (got) {                                         // is the sound really in the file?
-        const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = got.src;
+      let tracks = '', firstAt = -1;
+      if (got) {                                         // is the sound really in the file, and when is its first picture due?
+        const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.style.cssText = 'position:fixed;left:0;top:0;width:64px;height:64px;z-index:99';
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((now, m) => { firstAt = m.mediaTime; });
+        document.body.appendChild(v); v.src = got.src;
         await new Promise(r => { v.onloadeddata = r; v.onerror = r; setTimeout(r, 6000); });
-        tracks = v.audioTracks ? String(v.audioTracks.length) : '?'; v.removeAttribute('src'); v.load();
+        tracks = v.audioTracks ? String(v.audioTracks.length) : '?';
+        try { await v.play(); } catch (e) {}
+        await until(async () => firstAt >= 0, 3000);
+        v.pause(); v.removeAttribute('src'); v.load(); v.remove();
       }
-      const starts = !args.pieces || /first picture at 0\.000 s/.test(d.how || '');      // a video put together from pieces has to begin with a picture
+      // A video Hiyaa converted itself (TS pieces) has to begin with a picture. MP4 pieces are joined as the website made them.
+      const starts = !want.own || (firstAt >= 0 && firstAt < 0.03);
       ok(label, d.state === 'done' && !!got && Math.abs(got.duration - want.d) < 0.35 && got.width === 320 && !!got.thumb && (tracks === '1' || tracks === '?') && starts,
-        d.state + (d.reason ? ' (' + d.reason + ')' : '') + (got ? ': ' + got.duration.toFixed(2) + ' s, ' + got.width + 'x' + got.height + ', ' + got.size + ' bytes, picture ' + (got.thumb ? 'yes' : 'no') + ', sound tracks ' + tracks + ', ' + (d.rewritten ? 'normal MP4' : d.rewritten === false ? 'kept as joined pieces' : 'one file') : ': not in the list') + (d.how ? ' [' + d.how + ']' : ''));
+        d.state + (d.reason ? ' (' + d.reason + ')' : '') + (got ? ': ' + got.duration.toFixed(2) + ' s, ' + got.width + 'x' + got.height + ', ' + got.size + ' bytes, picture ' + (got.thumb ? 'yes' : 'no') + ', sound tracks ' + tracks + ', ' + (d.rewritten ? 'normal MP4' : d.rewritten === false ? 'kept as joined pieces' : 'one file') + ', first picture at ' + (firstAt < 0 ? 'unknown' : firstAt.toFixed(3) + ' s') : ': not in the list') + (d.how ? ' [' + d.how + ']' : ''));
     };
     await save('saves a video file from a website', { url: SITE + 'clip.mp4' }, { d: 3 });
-    await save('saves a video in pieces (TS)', { url: SITE + 'ts/hi/index.m3u8', pieces: true }, { d: 6 });
-    await save('saves scrambled pieces (key and start value given)', { url: SITE + 'aes/index.m3u8', pieces: true }, { d: 6 });
-    await save('saves scrambled pieces (start value counted)', { url: SITE + 'aesseq/index.m3u8', pieces: true }, { d: 6 });
+    await save('saves a video in pieces (TS)', { url: SITE + 'ts/hi/index.m3u8', pieces: true }, { d: 6, own: true });
+    await save('saves scrambled pieces (key and start value given)', { url: SITE + 'aes/index.m3u8', pieces: true }, { d: 6, own: true });
+    await save('saves scrambled pieces (start value counted)', { url: SITE + 'aesseq/index.m3u8', pieces: true }, { d: 6, own: true });
     await save('saves MP4 pieces that sit in one file (byte ranges)', { url: SITE + 'single/index.m3u8', pieces: true }, { d: 6 });
-    await save('saves two clips with a jump between them', { url: SITE + 'jump/index.m3u8', pieces: true }, { d: 8 });
+    await save('saves two clips with a jump between them', { url: SITE + 'jump/index.m3u8', pieces: true }, { d: 8, own: true });
     await save('saves MP4 pieces with the sound from its own list', { url: cmaf.variants ? cmaf.variants[0].url : '', audio: cmaf.variants ? cmaf.variants[0].audio : '', pieces: true }, { d: 6 });
-    await save('saves TS pieces with the sound from its own list', { url: split.variants ? split.variants[0].url : '', audio: split.variants ? split.variants[0].audio : '', pieces: true }, { d: 6 });
+    await save('saves TS pieces with the sound from its own list', { url: split.variants ? split.variants[0].url : '', audio: split.variants ? split.variants[0].audio : '', pieces: true }, { d: 6, own: true });
     await save('a web page instead of a video is refused', { url: SITE + 'tapped.html' }, { fail: /page instead of the video/ });
     await save('a missing piece list is refused', { url: SITE + 'no/nothing.m3u8', pieces: true }, { fail: /server said no \(404\)/ });
     await save('a live stream is not saved', { url: SITE + 'no/live.m3u8', pieces: true }, { fail: /live stream/ });
