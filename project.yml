@@ -1,0 +1,46 @@
+# Recipe for the Xcode project. "xcodegen generate" turns it into Hiyaa.xcodeproj.
+name: Hiyaa
+options:
+  deploymentTarget:
+    iOS: "16.4"
+targets:
+  Hiyaa:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: App
+      - path: web          # copied into the app as a folder, exactly as it is
+        type: folder
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Hiyaa
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBG
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        CFBundleDocumentTypes:       # "Open in Hiyaa" for videos from other apps
+          - CFBundleTypeName: Video
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.movie]
+        LSSupportsOpeningDocumentsInPlace: false
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.hiyaa.Hiyaa
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO

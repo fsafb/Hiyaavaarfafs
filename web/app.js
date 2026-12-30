@@ -1,0 +1,160 @@
+// The video list: sorting, selecting, sharing, deleting with undo, adding.
+(function () {
+  const $ = id => document.getElementById(id);
+  const load = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+  // ---------- views, sheets, toast (shared with the player) ----------
+  const sheets = () => document.querySelectorAll('.msheet');
+  window.UI = {
+    showView(id) { document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id)); },
+    openSheet(id) { sheets().forEach(s => { s.hidden = s.id !== id; }); $('dim').hidden = false; },
+    closeSheets() { sheets().forEach(s => { s.hidden = true; }); $('dim').hidden = true; }
+  };
+  $('dim').onclick = UI.closeSheets;
+  document.querySelectorAll('[data-a=cancel]').forEach(b => { b.onclick = UI.closeSheets; });
+  let toastTimer = null, undoFn = null;
+  function toast(text, undo) {
+    $('toastText').textContent = text; undoFn = undo || null; $('toastUndo').hidden = !undo; $('toast').hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, undo ? 6000 : 2500);
+  }
+  $('toastUndo').onclick = () => { $('toast').hidden = true; if (undoFn) undoFn(); };
+
+  // ---------- data ----------
+  const SORTS = { new: ['Newest', (a, b) => b.added - a.added], old: ['Oldest', (a, b) => a.added - b.added], big: ['Biggest', (a, b) => b.size - a.size],
+                  long: ['Longest', (a, b) => b.duration - a.duration], name: ['Name', (a, b) => a.name.localeCompare(b.name)] };
+  let items = [], sort = load('sort', 'new'), selecting = false;
+  if (!SORTS[sort]) sort = 'new';
+  const sel = new Set();
+  const sorted = () => items.slice().sort(SORTS[sort][1]);
+
+  const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e7 ? Math.round(b / 1e6) + ' MB' : (b / 1e6).toFixed(1) + ' MB';
+  const dur = t => { t = Math.round(t || 0); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+  function when(ts) {
+    const d = new Date(ts * 1000), now = new Date(), day = 86400000;
+    const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / day);
+    if (days <= 0) return 'today'; if (days === 1) return 'yesterday';
+    if (days < 7) return d.toLocaleDateString('en', { weekday: 'short' });
+    return d.toLocaleDateString('en', { day: 'numeric', month: 'short' });
+  }
+
+  // ---------- drawing ----------
+  function render() {
+    const list = sorted(), grid = $('grid');
+    grid.innerHTML = list.map(v => '<button class="v' + (sel.has(v.id) ? ' sel' : '') + '" data-id="' + v.id + '"><div class="th"><span class="chk">' + I('check', 's') + '</span>' +
+      (v.duration ? '<span class="dur">' + dur(v.duration) + '</span>' : '') + '</div><p></p><small>' + size(v.size) + ' · ' + when(v.added) + '</small></button>').join('');
+    grid.querySelectorAll('.v').forEach((b, i) => {
+      b.querySelector('p').textContent = list[i].name;                       // names are set as text, never as markup
+      if (list[i].thumb) b.querySelector('.th').style.backgroundImage = 'url("' + list[i].thumb + '")';
+    });
+    const none = !items.length;
+    $('empty').hidden = !none; $('stor').hidden = none; $('addBtn').hidden = none; $('vActions').hidden = none || selecting;
+    $('sActions').hidden = !selecting; $('act').hidden = !selecting;
+    $('videos').classList.toggle('selecting', selecting);
+    $('vTitle').textContent = selecting ? sel.size + ' selected' : 'Videos';
+    $('sortBtn').innerHTML = I('sort', 's') + SORTS[sort][0];
+    ['shareBtn', 'playAllBtn', 'deleteBtn'].forEach(id => { $(id).disabled = !sel.size; });
+    $('allBtn').textContent = sel.size === items.length ? 'None' : 'All';
+  }
+  async function refresh() {
+    items = await Native.call('list') || [];
+    [...sel].forEach(id => { if (!items.some(v => v.id === id)) sel.delete(id); });
+    render();
+    const st = await Native.call('storage');
+    if (st && st.used != null) { $('storText').textContent = size(st.used) + ' used'; $('storBar').style.width = Math.max(2, st.used / (st.used + st.free) * 100) + '%'; }
+  }
+  Native.on('library', refresh);
+
+  // ---------- actions ----------
+  $('addBtn').innerHTML = I('plus') + 'Add video'; $('emptyAdd').innerHTML = I('plus') + 'Add video';
+  $('shareBtn').innerHTML = I('share') + 'Share'; $('playAllBtn').innerHTML = I('queue') + 'Play all'; $('deleteBtn').innerHTML = I('trash') + 'Delete';
+  $('emptyBunny').innerHTML = Bunny.sleeping();
+  const addIcons = { files: 'doc', photos: 'img' };
+  $('addSheet').querySelectorAll('.opt').forEach(b => { b.querySelector('em').innerHTML = I(addIcons[b.dataset.a]); b.insertAdjacentHTML('beforeend', I('chev', 's')); });
+
+  $('grid').addEventListener('click', e => {
+    const b = e.target.closest('.v'); if (!b) return;
+    const id = b.dataset.id;
+    if (selecting) { sel.has(id) ? sel.delete(id) : sel.add(id); render(); return; }
+    const v = items.find(x => x.id === id);
+    if (v) Player.open([v], 0);
+  });
+  const setSelecting = on => { selecting = on; sel.clear(); render(); };
+  $('selectBtn').onclick = () => setSelecting(true);
+  $('cancelBtn').onclick = () => setSelecting(false);
+  $('allBtn').onclick = () => { if (sel.size === items.length) sel.clear(); else items.forEach(v => sel.add(v.id)); render(); };
+  $('shareBtn').onclick = () => Native.call('share', { ids: [...sel] });
+  $('playAllBtn').onclick = () => { const list = sorted().filter(v => sel.has(v.id)); setSelecting(false); Player.open(list, 0); };
+  $('deleteBtn').onclick = async () => {
+    const ids = [...sel], n = ids.length;
+    await Native.call('trash', { ids });
+    setSelecting(false); await refresh();
+    toast(n + (n === 1 ? ' video' : ' videos') + ' moved to trash. Kept for 30 days.', async () => { await Native.call('restore', { ids }); refresh(); });
+  };
+  const openAdd = () => UI.openSheet('addSheet');
+  $('addBtn').onclick = openAdd; $('emptyAdd').onclick = openAdd;
+  $('addSheet').addEventListener('click', async e => {
+    const b = e.target.closest('.opt'); if (!b) return;
+    UI.closeSheets();
+    const r = await Native.call(b.dataset.a === 'files' ? 'pickFiles' : 'pickPhotos');
+    if (r && r.added) { await refresh(); toast(r.added + (r.added === 1 ? ' video added' : ' videos added')); }
+    else if (r && r.error) toast(r.error);
+  });
+  $('sortBtn').onclick = () => {
+    $('sortList').innerHTML = Object.keys(SORTS).map(k => '<button class="opt' + (k === sort ? ' on' : '') + '" data-k="' + k + '"><span class="g">' + SORTS[k][0] + '</span>' + (k === sort ? I('check', 's') : '') + '</button>').join('');
+    $('sortList').querySelectorAll('.opt').forEach(b => { b.onclick = () => { sort = b.dataset.k; save('sort', sort); UI.closeSheets(); render(); }; });
+    UI.openSheet('sortSheet');
+  };
+
+  // ---------- start ----------
+  Native.call('info').then(i => { if (i && i.version) $('ver').textContent = 'Hiyaa ' + i.version + ' (' + i.build + ')'; });
+  refresh().then(testState);
+
+  // Opens a fixed state when the app is started with "#name". Used for the automatic screenshots.
+  async function testState() {
+    const h = location.hash.slice(1); if (!h) return;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const wide = sorted().find(v => v.width > v.height) || sorted()[0];
+    if (h === 'select') { setSelecting(true); sorted().slice(0, 2).forEach(v => sel.add(v.id)); render(); }
+    else if (h === 'add') openAdd();
+    else if (h === 'sort') $('sortBtn').onclick();
+    else if (h === 'deleted') { setSelecting(true); sel.add(sorted()[0].id); await $('deleteBtn').onclick(); }
+    else if (h.startsWith('player') || h === 'queue' || h === 'settings') {
+      if (!wide) return;
+      if (h === 'queue') Player.open(sorted(), 0); else Player.open([wide], 0);
+      await wait(1500);
+      const T = Player._test;
+      if (h === 'player-plain') return;
+      T.show(true);
+      if (h === 'player-menu') T.openMenu();
+      else if (h === 'player-boost') T.openBoost();
+      else if (h === 'player-checkpoints') { await T.seek(1); T.checkpoint(); await T.seek(3); T.checkpoint(); T.show(true); }
+      else if (h === 'player-clean') T.setClean(true);
+      else if (h === 'player-lock') T.setLocked(true);
+      else if (h === 'queue') T.openQueue();
+      else if (h === 'settings') T.openSettings();
+    }
+    else if (h === 'selftest') {                         // checks the iPhone side and writes the result where the build can read it
+      const out = [], ok = (name, pass, extra) => out.push((pass ? 'PASS ' : 'FAIL ') + name + (extra ? ' — ' + extra : ''));
+      const a = await Native.call('list'); ok('list returns videos', Array.isArray(a) && a.length > 0, 'count ' + (a && a.length));
+      if (a && a.length) {
+        ok('video has a file address', typeof a[0].src === 'string' && a[0].src.length > 0, a[0].src);
+        const head = await fetch(a[0].src, { headers: { Range: 'bytes=0-99' } }).then(r => r.status + ' ' + r.headers.get('Content-Range')).catch(e => 'error ' + e);
+        ok('video file is served in pieces', head.startsWith('206'), head);
+        await Native.call('trash', { ids: [a[0].id] }); const b = await Native.call('list'); ok('trash hides a video', b.length === a.length - 1);
+        await Native.call('restore', { ids: [a[0].id] }); const c = await Native.call('list'); ok('undo brings it back', c.length === a.length);
+        await new Promise(r => setTimeout(r, 2500)); const d = await Native.call('list');
+        ok('duration was read', d.every(v => v.duration > 0), d.map(v => v.duration).join(', '));
+        ok('thumbnails were made', d.every(v => v.thumb), d.map(v => v.thumb).join(', '));
+      }
+      const st = await Native.call('storage'); ok('storage numbers', st && st.used > 0 && st.free > 0, JSON.stringify(st));
+      const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.src = a && a[0] ? a[0].src : '';
+      const played = await new Promise(r => { v.onplaying = () => r(true); v.onerror = () => r(false); setTimeout(() => r(false), 6000); v.play().catch(() => {}); });
+      ok('a video actually plays', played);
+      ok('boost engine available', !!(window.AudioContext || window.webkitAudioContext));
+      ok('mixing with other audio available', !!(navigator.audioSession && 'type' in navigator.audioSession));
+      await Native.call('log', { text: out.join('\n') });
+      document.body.innerHTML = '<pre style="padding:70px 16px;white-space:pre-wrap;font:600 13px/1.5 ui-monospace,monospace;color:#fff">' + out.join('\n').replace(/</g, '&lt;') + '</pre>';
+    }
+  }
+})();

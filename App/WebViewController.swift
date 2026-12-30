@@ -1,0 +1,193 @@
+import UIKit
+import WebKit
+import PhotosUI
+import UniformTypeIdentifiers
+
+/// The one screen of the app: a web view that shows the pages from the "web" folder
+/// and answers their requests (list videos, add, share, delete …).
+final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate,
+                               UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
+    static let background = UIColor(red: 0.071, green: 0.051, blue: 0.063, alpha: 1)
+
+    private var webView: WKWebView!
+    private var pendingPick: Int?            // the "add video" request that is waiting for the picker
+    private var barsHidden = false
+
+    private final class Collected {          // filled from the photo picker's background threads
+        let lock = NSLock()
+        var items: [VideoStore.Stashed] = []
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Self.background
+
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(SchemeHandler(), forURLScheme: "hiyaa")
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.add(self, name: "hiyaa")
+
+        webView = WKWebView(frame: view.bounds, configuration: config)
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.isOpaque = false
+        webView.backgroundColor = Self.background
+        webView.scrollView.backgroundColor = Self.background
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.bounces = false
+        webView.scrollView.isScrollEnabled = false          // the pages scroll inside themselves
+        webView.allowsLinkPreview = false
+        webView.navigationDelegate = self
+        view.addSubview(webView)
+
+        NotificationCenter.default.addObserver(forName: VideoStore.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.webView.evaluateJavaScript("window.__native && window.__native.event('library', null)")
+        }
+        loadApp()
+    }
+
+    private func loadApp() {
+        var address = "hiyaa://app/index.html"
+        let args = CommandLine.arguments                     // "-screen <name>" opens a fixed state for the automatic screenshots
+        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count,
+           args[i + 1].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
+            address += "#" + args[i + 1]
+        }
+        webView.load(URLRequest(url: URL(string: address)!))
+    }
+
+    override var prefersStatusBarHidden: Bool { barsHidden }
+    override var prefersHomeIndicatorAutoHidden: Bool { barsHidden }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
+
+    // MARK: web view
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(navigationAction.request.url?.scheme == "hiyaa" ? .allow : .cancel)   // only the app's own pages
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loadApp()                                            // iOS stopped the page to free memory: bring it back
+    }
+
+    // MARK: requests from the pages
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let id = body["id"] as? Int, let cmd = body["cmd"] as? String else { return }
+        let args = body["args"] as? [String: Any] ?? [:]
+        let ids = args["ids"] as? [String] ?? []
+        let store = VideoStore.shared
+
+        switch cmd {
+        case "list":
+            reply(id, store.list())
+        case "storage":
+            reply(id, store.storage())
+        case "trash":
+            store.trash(ids)
+            reply(id, ["ok": true])
+        case "restore":
+            store.restore(ids)
+            reply(id, ["ok": true])
+        case "info":
+            let info = Bundle.main.infoDictionary
+            reply(id, ["version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?"])
+        case "share":
+            let urls = store.shareURLs(for: ids)
+            if !urls.isEmpty {
+                let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+                sheet.popoverPresentationController?.sourceView = view
+                present(sheet, animated: true)
+            }
+            reply(id, ["ok": !urls.isEmpty])
+        case "bars":                                         // the player hides the clock and the home bar
+            barsHidden = args["hidden"] as? Bool ?? false
+            setNeedsStatusBarAppearanceUpdate()
+            setNeedsUpdateOfHomeIndicatorAutoHidden()
+            reply(id, ["ok": true])
+        case "pickFiles":
+            startPick(id)
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.movie], asCopy: true)
+            picker.allowsMultipleSelection = true
+            picker.delegate = self
+            present(picker, animated: true)
+        case "pickPhotos":
+            startPick(id)
+            var options = PHPickerConfiguration()            // this picker needs no access to the whole photo library
+            options.filter = .videos
+            options.selectionLimit = 0
+            options.preferredAssetRepresentationMode = .current   // hand over the original file, no re-encoding
+            let picker = PHPickerViewController(configuration: options)
+            picker.delegate = self
+            present(picker, animated: true)
+        case "log":                                          // the self-test leaves its result where the build can read it
+            let text = args["text"] as? String ?? ""
+            let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest.txt")
+            try? text.write(to: file, atomically: true, encoding: .utf8)
+            reply(id, ["ok": true])
+        default:
+            reply(id, ["error": "unknown command " + cmd])
+        }
+    }
+
+    private func reply(_ id: Int, _ value: Any) {
+        guard let data = try? JSONSerialization.data(withJSONObject: value), let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.__native.done(\(id), \(json))")
+    }
+
+    // MARK: adding videos
+
+    private func startPick(_ id: Int) {
+        finishPick(added: 0)                                 // answer an older request that never came back
+        pendingPick = id
+    }
+
+    private func finishPick(added: Int, failed: Int = 0) {
+        guard let id = pendingPick else { return }
+        pendingPick = nil
+        var result: [String: Any] = ["added": added]
+        if added == 0 && failed > 0 { result["error"] = "That video could not be added." }
+        reply(id, result)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            // "asCopy" already made temporary copies; they are moved, so no second copy stays behind
+            let stashed = urls.compactMap { VideoStore.shared.stash($0, move: true, name: nil) }
+            DispatchQueue.main.async {
+                stashed.forEach { VideoStore.shared.register($0) }
+                self.finishPick(added: stashed.count, failed: urls.count - stashed.count)
+            }
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finishPick(added: 0)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard !results.isEmpty else { finishPick(added: 0); return }
+        let collected = Collected()
+        let group = DispatchGroup()
+        for result in results {
+            group.enter()
+            let name = result.itemProvider.suggestedName
+            result.itemProvider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
+                // the temporary file disappears when this block ends, so it is taken over right here
+                if let url = url, let s = VideoStore.shared.stash(url, move: true, name: name) {
+                    collected.lock.lock()
+                    collected.items.append(s)
+                    collected.lock.unlock()
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            collected.items.forEach { VideoStore.shared.register($0) }
+            self.finishPick(added: collected.items.count, failed: results.count - collected.items.count)
+        }
+    }
+}

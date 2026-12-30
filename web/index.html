@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Hiyaa</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- ============ Videos (home in build 0.1) ============ -->
+<main id="videos" class="view on">
+  <header class="hd">
+    <h1 id="vTitle">Videos</h1>
+    <div class="row" id="vActions">
+      <button class="btn sm" id="sortBtn"></button>
+      <button class="btn sm" id="selectBtn">Select</button>
+    </div>
+    <div class="row" id="sActions" hidden>
+      <button class="btn sm" id="allBtn">All</button>
+      <button class="btn sm" id="cancelBtn">Cancel</button>
+    </div>
+  </header>
+  <div class="pad scroll" id="vScroll">
+    <div class="card stor" id="stor"><span id="storText"></span><span class="m"><i id="storBar"></i></span></div>
+    <div class="vgrid" id="grid"></div>
+    <div class="empty2" id="empty" hidden>
+      <div id="emptyBunny"></div>
+      <h2>No videos yet</h2>
+      <p>Add a video from your phone to start.</p>
+      <button class="btn acc tall" id="emptyAdd"></button>
+    </div>
+    <p class="ver" id="ver"></p>
+  </div>
+  <button class="btn acc fab" id="addBtn"></button>
+  <div class="act" id="act" hidden>
+    <button class="btn acc" id="shareBtn"></button>
+    <button class="btn" id="playAllBtn"></button>
+    <button class="btn red" id="deleteBtn"></button>
+  </div>
+</main>
+
+<!-- ============ Player ============ -->
+<main id="player" class="view">
+  <div id="stage"><video id="video" playsinline webkit-playsinline preload="auto"></video></div>
+  <div id="gest"></div>
+  <div class="chrome" id="chrome">
+    <div class="ptop solid">
+      <button class="i" id="pClose" aria-label="Close"></button>
+      <span id="pName"></span>
+      <button class="i" id="pShare" aria-label="Share"></button>
+    </div>
+    <button class="bigp" id="bigPlay" aria-label="Play or pause"></button>
+    <div class="boostrow solid" id="boostRow" hidden>
+      <button class="i" id="muteBtn" aria-label="Mute"></button>
+      <input type="range" id="boostRange" min="0" max="400" step="5" aria-label="Volume">
+      <span id="boostVal"></span>
+    </div>
+    <div class="bdock">
+      <div class="t"><span id="tCur">0:00</span>
+        <div class="trk" id="trk"><i class="rng" id="rng"></i><i class="fill" id="fill"></i><i class="mk" id="mk1"></i><i class="mk" id="mk2"></i><span class="thumb" id="thumb"></span></div>
+        <span id="tDur">0:00</span></div>
+      <div class="rw">
+        <button class="i" id="volBtn" aria-label="Volume"></button>
+        <button class="i ang" id="rotBtn" aria-label="Rotate"></button>
+        <button class="i" id="queueBtn" aria-label="Queue"></button>
+        <button class="i" id="cpBtn" aria-label="Checkpoint"></button>
+        <button class="i" id="moreBtn" aria-label="More"></button>
+      </div>
+    </div>
+    <div class="pmenu solid" id="pmenu" hidden>
+      <button class="li" data-a="lock"><span class="g">Lock screen</span></button>
+      <button class="li" data-a="speed"><span class="g">Playback speed<small id="speedVal">Normal</small></span></button>
+      <button class="li" data-a="clean"><span class="g">Clean view</span></button>
+      <button class="li" data-a="mix"><span class="g">Mix with Spotify</span><span class="sw" id="mixSw"></span></button>
+      <button class="li" data-a="settings"><span class="g">Player settings</span></button>
+    </div>
+  </div>
+  <div class="cline" id="cline"><i id="clineFill"></i></div>
+  <button class="btn solid unlock" id="unlock" hidden></button>
+</main>
+
+<!-- ============ shared layers ============ -->
+<div class="dim" id="dim" hidden></div>
+<section class="msheet" id="addSheet" hidden>
+  <div class="grab"></div><h2>Add video</h2>
+  <div class="card">
+    <button class="opt" data-a="files"><em></em><span class="g">From Files</span></button>
+    <button class="opt" data-a="photos"><em></em><span class="g">From Photos</span></button>
+  </div>
+  <button class="txtbtn" data-a="cancel">Cancel</button>
+</section>
+<section class="msheet" id="sortSheet" hidden>
+  <div class="grab"></div><h2>Sort by</h2>
+  <div class="card" id="sortList"></div>
+  <button class="txtbtn" data-a="cancel">Cancel</button>
+</section>
+<section class="msheet" id="queueSheet" hidden>
+  <div class="grab"></div><h2>Queue</h2>
+  <div class="card qlist" id="queueList"></div>
+  <button class="txtbtn" data-a="cancel">Close</button>
+</section>
+<section class="msheet" id="setSheet" hidden>
+  <div class="grab"></div><h2>Player settings</h2>
+  <div class="sec">Picture</div>
+  <div class="card padc"><div class="lbl">How the video fills the screen</div><div class="seg full" id="fitSeg"><button data-v="auto">Auto</button><button data-v="fill">Fill</button><button data-v="fit">Fit</button></div></div>
+  <div class="sec">Sound</div>
+  <div class="card padc"><div class="lbl">Sound when a video starts</div><div class="seg full" id="startSeg"><button data-v="on">With sound</button><button data-v="keep">Same as last</button><button data-v="off">Muted</button></div></div>
+  <div class="sec">Skipping</div>
+  <div class="card padc"><div class="lbl">Double-tap on the right skips</div><div class="seg full" id="skipSeg"><button data-v="5">5 seconds</button><button data-v="10">10 seconds</button></div></div>
+  <button class="txtbtn" data-a="cancel">Done</button>
+</section>
+<div class="toast2" id="toast" hidden><span id="toastText"></span><button class="btn sm undo" id="toastUndo">Undo</button></div>
+
+<script src="icons.js"></script>
+<script src="bunny.js"></script>
+<script src="bridge.js"></script>
+<script src="player.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

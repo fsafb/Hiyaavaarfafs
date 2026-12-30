@@ -1,0 +1,187 @@
+import Foundation
+import AVFoundation
+import UIKit
+
+/// One video in the private list.
+struct VideoItem: Codable {
+    var id: String
+    var name: String
+    var file: String          // file name inside the videos folder
+    var size: Int64
+    var duration: Double
+    var width: Int
+    var height: Int
+    var added: Double
+    var trashedAt: Double?
+    var hasThumb: Bool
+}
+
+/// Keeps the videos in a private folder that the Files app and the iPhone's search never see.
+/// The list itself is only read and changed on the main thread.
+final class VideoStore: @unchecked Sendable {
+    static let shared = VideoStore()
+    static let didChange = Notification.Name("HiyaaLibraryChanged")
+
+    struct Stashed { let id: String; let dest: URL; let name: String }
+
+    let videosDir: URL
+    let thumbsDir: URL
+    private let indexURL: URL
+    private let shareDir: URL
+    private var items: [VideoItem] = []
+
+    private init() {
+        let fm = FileManager.default
+        var base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Hiyaa", isDirectory: true)
+        videosDir = base.appendingPathComponent("videos", isDirectory: true)
+        thumbsDir = base.appendingPathComponent("thumbs", isDirectory: true)
+        indexURL = base.appendingPathComponent("index.json")
+        shareDir = fm.temporaryDirectory.appendingPathComponent("share", isDirectory: true)
+        try? fm.createDirectory(at: videosDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: thumbsDir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true                      // big private files stay out of iCloud backups
+        try? base.setResourceValues(values)
+        if let data = try? Data(contentsOf: indexURL), let list = try? JSONDecoder().decode([VideoItem].self, from: data) {
+            items = list
+        }
+    }
+
+    private func saveIndex() {
+        if let data = try? JSONEncoder().encode(items) { try? data.write(to: indexURL, options: .atomic) }
+    }
+
+    // MARK: reading
+
+    func list() -> [[String: Any]] {
+        items.filter { $0.trashedAt == nil }.map { v in
+            ["id": v.id, "name": v.name, "src": "/v/" + v.file, "thumb": v.hasThumb ? "/t/" + v.id + ".jpg" : "",
+             "size": v.size, "duration": v.duration, "width": v.width, "height": v.height, "added": v.added]
+        }
+    }
+
+    func storage() -> [String: Any] {
+        let used = items.filter { $0.trashedAt == nil }.reduce(Int64(0)) { $0 + $1.size }
+        let free: Int64 = (try? videosDir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage ?? 0
+        return ["used": used, "free": free]
+    }
+
+    /// Links with readable file names for the share sheet. They point at the same data, so nothing is copied.
+    func shareURLs(for ids: [String]) -> [URL] {
+        let fm = FileManager.default
+        try? fm.removeItem(at: shareDir)
+        try? fm.createDirectory(at: shareDir, withIntermediateDirectories: true)
+        var out: [URL] = []
+        for v in items where ids.contains(v.id) {
+            let source = videosDir.appendingPathComponent(v.file)
+            let ext = source.pathExtension
+            let clean = v.name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(separator: " ")
+            var link = shareDir.appendingPathComponent((clean.isEmpty ? "video" : clean) + "." + ext)
+            var n = 2
+            while fm.fileExists(atPath: link.path) {
+                link = shareDir.appendingPathComponent(clean + " " + String(n) + "." + ext); n += 1
+            }
+            if (try? fm.linkItem(at: source, to: link)) != nil { out.append(link) } else { out.append(source) }
+        }
+        return out
+    }
+
+    // MARK: changing
+
+    func trash(_ ids: [String]) {
+        let now = Date().timeIntervalSince1970
+        for i in items.indices where ids.contains(items[i].id) { items[i].trashedAt = now }
+        saveIndex()
+    }
+
+    func restore(_ ids: [String]) {
+        for i in items.indices where ids.contains(items[i].id) { items[i].trashedAt = nil }
+        saveIndex()
+    }
+
+    /// Videos that sat in the trash for 30 days are removed for good.
+    func purgeOldTrash() {
+        let limit = Date().timeIntervalSince1970 - 30 * 86400
+        let old = items.filter { ($0.trashedAt ?? .infinity) < limit }
+        guard !old.isEmpty else { return }
+        for v in old {
+            try? FileManager.default.removeItem(at: videosDir.appendingPathComponent(v.file))
+            try? FileManager.default.removeItem(at: thumbsDir.appendingPathComponent(v.id + ".jpg"))
+        }
+        items.removeAll { ($0.trashedAt ?? .infinity) < limit }
+        saveIndex()
+    }
+
+    /// Step 1, any thread: put the file into the private folder. Returns nil if that failed.
+    func stash(_ source: URL, move: Bool, name: String?) -> Stashed? {
+        let id = UUID().uuidString.lowercased()
+        let ext = source.pathExtension.isEmpty ? "mp4" : source.pathExtension.lowercased()
+        let dest = videosDir.appendingPathComponent(id + "." + ext)
+        let fm = FileManager.default
+        if !(move && (try? fm.moveItem(at: source, to: dest)) != nil) {      // moving is instant; copy when it isn't allowed
+            do { try fm.copyItem(at: source, to: dest) } catch { return nil }
+        }
+        let shown = (name?.isEmpty == false ? name! : source.deletingPathExtension().lastPathComponent)
+        return Stashed(id: id, dest: dest, name: shown)
+    }
+
+    /// Step 2, main thread: add it to the list, then read its length, size and a preview picture.
+    func register(_ s: Stashed) {
+        let size = ((try? FileManager.default.attributesOfItem(atPath: s.dest.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        items.append(VideoItem(id: s.id, name: s.name, file: s.dest.lastPathComponent, size: size, duration: 0, width: 0, height: 0,
+                               added: Date().timeIntervalSince1970, trashedAt: nil, hasThumb: false))
+        saveIndex()
+        NotificationCenter.default.post(name: VideoStore.didChange, object: nil)
+        probe(id: s.id, url: s.dest)
+    }
+
+    private func probe(id: String, url: URL) {
+        let thumbURL = thumbsDir.appendingPathComponent(id + ".jpg")
+        Task.detached(priority: .utility) {
+            let asset = AVURLAsset(url: url)
+            var duration = 0.0
+            var width = 0
+            var height = 0
+            if let d = try? await asset.load(.duration), d.seconds.isFinite { duration = d.seconds }
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) {
+                let box = CGRect(origin: .zero, size: natural).applying(transform)
+                width = Int(abs(box.width).rounded())
+                height = Int(abs(box.height).rounded())
+            }
+            var thumbOK = false
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 480, height: 480)
+            let at = CMTime(seconds: min(1.0, duration / 2), preferredTimescale: 600)
+            if let made = try? await generator.image(at: at), let data = UIImage(cgImage: made.image).jpegData(compressionQuality: 0.8) {
+                thumbOK = (try? data.write(to: thumbURL, options: .atomic)) != nil
+            }
+            let result = (duration, width, height, thumbOK)
+            await MainActor.run {
+                VideoStore.shared.finishProbe(id: id, result: result)
+            }
+        }
+    }
+
+    private func finishProbe(id: String, result: (Double, Int, Int, Bool)) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].duration = result.0
+        items[i].width = result.1
+        items[i].height = result.2
+        items[i].hasThumb = result.3
+        saveIndex()
+        NotificationCenter.default.post(name: VideoStore.didChange, object: nil)
+    }
+
+    /// Only for the automatic screenshots: fills an empty list with the two tiny sample clips.
+    func seedSamples() {
+        guard items.isEmpty else { return }
+        let all = Bundle.main.urls(forResourcesWithExtension: "mp4", subdirectory: nil) ?? []
+        let samples = all.filter { $0.lastPathComponent.hasPrefix("sample-") }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for url in samples {
+            if let s = stash(url, move: false, name: nil) { register(s) }
+        }
+    }
+}

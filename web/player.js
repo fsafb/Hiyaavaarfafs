@@ -1,0 +1,264 @@
+// The player. Player.open(items, index) starts it, Player.close() leaves it.
+// Rotation, checkpoints, volume boost and mixing work like in the web player (v26).
+(function () {
+  const $ = id => document.getElementById(id);
+  const video = $('video'), gest = $('gest'), chrome = $('chrome'), pmenu = $('pmenu'), boostRow = $('boostRow');
+  const load = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const fmt = t => {
+    t = Math.max(0, Math.floor(t || 0));
+    const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+  };
+
+  let queue = [], qi = 0, isOpen = false;
+  let rot = load('rot', 'auto'), fit = load('fit', 'auto'), skipAhead = +load('skip', '10'), startSound = load('startsound', 'keep');
+  let boost = parseFloat(load('boost', '2')); if (isNaN(boost)) boost = 2;
+  let mixOn = load('mix', 'false') === 'true';
+  let speed = 1, locked = false, clean = false, dragging = false, shown = false, lastT = 0;
+  const cur = () => queue[qi];
+
+  // ---------- icons that never change ----------
+  $('pClose').innerHTML = I('x'); $('pShare').innerHTML = I('share'); $('queueBtn').innerHTML = I('queue');
+  $('moreBtn').innerHTML = I('more'); $('thumb').innerHTML = I('heart'); $('unlock').innerHTML = I('lock', 's') + 'Hold to unlock';
+  const menuIcons = { lock: 'lock', speed: 'speed', clean: 'eye', settings: 'gear' };
+  pmenu.querySelectorAll('.li').forEach(b => { const ic = menuIcons[b.dataset.a]; if (ic) b.insertAdjacentHTML('beforeend', I(ic)); });
+
+  // ---------- picture: rotation and fit ----------
+  function angle() {
+    if (rot !== 'auto') return +rot;
+    return (innerHeight > innerWidth && video.videoWidth > video.videoHeight) ? 90 : 0;   // sideways video on an upright phone
+  }
+  function objFit(bw, bh) {
+    if (fit === 'fill') return 'cover';
+    if (fit === 'fit' || !video.videoWidth) return 'contain';
+    const va = video.videoWidth / video.videoHeight, ba = bw / bh;
+    return Math.max(va / ba, ba / va) <= 1.35 ? 'cover' : 'contain';                      // only crop when little gets lost
+  }
+  function layout() {
+    const W = innerWidth, H = innerHeight, a = angle(), side = a % 180 !== 0, bw = side ? H : W, bh = side ? W : H, s = video.style;
+    s.left = (W - bw) / 2 + 'px'; s.top = (H - bh) / 2 + 'px'; s.width = bw + 'px'; s.height = bh + 'px';
+    s.transform = a ? 'rotate(' + a + 'deg)' : 'none'; s.objectFit = objFit(bw, bh);
+    $('rotBtn').textContent = rot === 'auto' ? 'Auto' : rot + '°';
+  }
+  addEventListener('resize', layout);
+  video.addEventListener('loadedmetadata', layout);
+
+  // ---------- sound: boost, mute, mixing ----------
+  let ctx = null, gain = null;
+  function setupAudio() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!ctx) {
+      try {
+        ctx = new AC(); gain = ctx.createGain();
+        const lim = ctx.createDynamicsCompressor();          // stops loud parts from crackling
+        lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.15;
+        gain.connect(lim); lim.connect(ctx.destination);
+        ctx.createMediaElementSource(video).connect(gain);
+      } catch (e) { ctx = null; gain = null; }
+    }
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+    applyBoost();
+  }
+  function applyBoost() {
+    if (gain) gain.gain.value = video.muted ? 0 : boost;
+    else video.volume = clamp(boost, 0, 1);                 // no boost engine: plain volume up to 100%
+    $('boostRange').value = Math.round(boost * 100); $('boostVal').textContent = Math.round(boost * 100) + '%';
+    $('volBtn').innerHTML = I(video.muted || boost === 0 ? 'mute' : 'spk'); $('muteBtn').innerHTML = I(video.muted ? 'mute' : 'spk');
+  }
+  function applyMix() {
+    try { if (navigator.audioSession) navigator.audioSession.type = mixOn ? 'ambient' : 'auto'; } catch (e) {}
+    $('mixSw').classList.toggle('on', mixOn);
+  }
+  video.addEventListener('volumechange', applyBoost);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); });   // sound back after leaving the app
+
+  // ---------- queue ----------
+  function playItem(i) {
+    qi = (i + queue.length) % queue.length;
+    const it = cur();
+    video.src = it.src; video.playbackRate = speed;
+    $('pName').textContent = it.name;
+    lastT = 0; paint(0); badges();
+    video.play().catch(() => {});
+    save('last', it.id);
+  }
+  const next = () => { if (queue.length > 1) { playItem(qi + 1); ptoast('Next  ' + (qi + 1) + '/' + queue.length); } };
+  const prev = () => { if (queue.length > 1) { playItem(qi - 1); ptoast('Previous  ' + (qi + 1) + '/' + queue.length); } };
+  video.addEventListener('ended', () => {
+    const it = cur(); if (!it) return;
+    if (it.cp.length) { video.currentTime = it.cp[0]; video.play().catch(() => {}); }      // back to checkpoint 1
+    else if (queue.length > 1) playItem(qi + 1);
+    else { video.currentTime = 0; video.play().catch(() => {}); }                         // a single video loops
+  });
+  video.addEventListener('error', () => { if (isOpen && video.getAttribute('src')) { show(true); ptoast('This file can\'t be played here.'); } });
+  function badges() {
+    const q = $('queueBtn'), c = $('cpBtn'), it = cur();
+    q.innerHTML = I('queue') + (queue.length > 1 ? '<i class="bd">' + queue.length + '</i>' : '');
+    c.innerHTML = I('flag') + (it && it.cp.length ? '<i class="bd">' + it.cp.length + '</i>' : '');
+  }
+
+  // ---------- progress bar ----------
+  const trk = $('trk');
+  function paint(t) {
+    const d = video.duration || 0, p = d ? clamp(t / d, 0, 1) : 0, it = cur();
+    $('fill').style.width = $('thumb').style.left = $('clineFill').style.width = p * 100 + '%';
+    $('tCur').textContent = fmt(t); $('tDur').textContent = fmt(d);
+    const cp = it && d ? it.cp : [];
+    [$('mk1'), $('mk2')].forEach((m, i) => { m.style.display = cp.length > i ? 'block' : 'none'; if (cp.length > i) m.style.left = cp[i] / d * 100 + '%'; });
+    const r = $('rng'); r.style.display = cp.length === 2 ? 'block' : 'none';
+    if (cp.length === 2) { r.style.left = cp[0] / d * 100 + '%'; r.style.width = (cp[1] - cp[0]) / d * 100 + '%'; }
+  }
+  function tick() {
+    if (!isOpen) return;
+    const t = video.currentTime || 0, it = cur();
+    if (it && it.cp.length === 2 && !video.seeking && lastT < it.cp[1] && t >= it.cp[1]) video.currentTime = it.cp[0];   // played into checkpoint 2; a jump by hand doesn't count
+    lastT = t;
+    if (!dragging) paint(t);
+    $('bigPlay').innerHTML = I(video.paused ? 'play' : 'pause');
+    requestAnimationFrame(tick);
+  }
+  function dragTo(e) {
+    const r = trk.getBoundingClientRect(), d = video.duration || 0;
+    const t = clamp((e.clientX - r.left) / r.width, 0, 1) * d;
+    if (d) { video.currentTime = t; paint(t); }
+  }
+  trk.addEventListener('pointerdown', e => { dragging = true; trk.setPointerCapture(e.pointerId); dragTo(e); });
+  trk.addEventListener('pointermove', e => { if (dragging) dragTo(e); });
+  const endDrag = () => { if (dragging) { dragging = false; show(true); } };
+  trk.addEventListener('pointerup', endDrag); trk.addEventListener('pointercancel', endDrag);
+
+  // ---------- checkpoints ----------
+  function checkpoint() {
+    const it = cur(); if (!it || !isFinite(video.duration)) return;
+    if (it.cp.length === 2) { it.cp = []; ptoast('Checkpoints cleared'); }
+    else {
+      const t = clamp(video.currentTime, 0, video.duration - 0.5);            // not right at the end, or it would bounce forever
+      if (it.cp.length === 1 && Math.abs(t - it.cp[0]) < 0.5) { ptoast('Too close to checkpoint 1'); return; }
+      it.cp.push(t); it.cp.sort((a, b) => a - b);
+      ptoast(it.cp.length === 1 ? 'Checkpoint 1 at ' + fmt(t) + '. The video returns here when it ends.'
+                                : 'Looping ' + fmt(it.cp[0]) + ' to ' + fmt(it.cp[1]) + '. Tap the flag again to clear.');
+    }
+    badges(); paint(video.currentTime || 0);
+  }
+
+  // ---------- showing and hiding the bars ----------
+  let hideTimer = null;
+  function show(on) {
+    shown = on && !locked && !clean;
+    chrome.classList.toggle('show', shown);
+    if (!shown) { pmenu.hidden = true; boostRow.hidden = true; $('moreBtn').classList.remove('on'); $('volBtn').classList.remove('on'); }
+    clearTimeout(hideTimer);
+    if (shown) hideTimer = setTimeout(() => {                                   // hide by itself while playing
+      if (!video.paused && !dragging && pmenu.hidden && boostRow.hidden) show(false); else show(true);
+    }, 3500);
+  }
+  let toastTimer = null;
+  function ptoast(text) {
+    let el = document.querySelector('.ptoast');
+    if (!el) { el = document.createElement('div'); el.className = 'ptoast solid'; $('player').appendChild(el); }
+    el.textContent = text; el.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 1600);
+  }
+  function seekBy(sec) {
+    const d = video.duration || 0; if (!d) return;
+    video.currentTime = clamp(video.currentTime + sec, 0, d - 0.1);
+    ptoast((sec > 0 ? '+' : '') + sec + ' s');
+  }
+
+  // ---------- touches on the video ----------
+  let down = null, lastTap = 0, tapTimer = null, toggled = false, holdTimer = null, holding = false, unlockTimer = null;
+  gest.addEventListener('pointerdown', e => {
+    if (locked) { $('unlock').hidden = false; clearTimeout(unlockTimer); unlockTimer = setTimeout(() => { $('unlock').hidden = true; }, 3000); return; }
+    setupAudio();
+    down = { x: e.clientX, y: e.clientY };
+    holdTimer = setTimeout(() => { if (down) { holding = true; video.playbackRate = 2; ptoast('2x while you hold'); } }, 450);
+  });
+  gest.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) clearTimeout(holdTimer); });
+  gest.addEventListener('pointercancel', () => { clearTimeout(holdTimer); down = null; if (holding) { holding = false; video.playbackRate = speed; } });
+  gest.addEventListener('pointerup', e => {
+    clearTimeout(holdTimer);
+    if (!down) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y; down = null;
+    if (holding) { holding = false; video.playbackRate = speed; return; }
+    if (Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.5) { dy < 0 ? next() : prev(); return; }   // swipe up: next, down: previous
+    if (Math.hypot(dx, dy) > 12) return;
+    if (clean) { setClean(false); return; }
+    const now = performance.now();
+    if (now - lastTap < 300) {                                                  // second tap: skip instead
+      lastTap = 0; clearTimeout(tapTimer);
+      if (toggled) show(!shown);
+      seekBy(e.clientX > innerWidth / 2 ? skipAhead : -5);
+      return;
+    }
+    lastTap = now; toggled = false;
+    tapTimer = setTimeout(() => { show(!shown); toggled = true; }, 100);         // tiny pause, then the bars fade
+  });
+
+  // ---------- lock and clean view ----------
+  function setLocked(on) { locked = on; $('unlock').hidden = true; if (on) { show(false); ptoast('Locked. Tap, then hold the button to unlock.'); } }
+  let unlockHold = null;
+  $('unlock').addEventListener('pointerdown', () => { unlockHold = setTimeout(() => { setLocked(false); show(true); }, 600); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => $('unlock').addEventListener(n, () => clearTimeout(unlockHold)));
+  function setClean(on) { clean = on; $('player').classList.toggle('clean', on); if (on) { show(false); ptoast('Clean view. Tap to leave.'); } else show(true); }
+
+  // ---------- buttons ----------
+  const SPEEDS = [1, 1.25, 1.5, 2, 0.5, 0.75], ROTS = ['auto', '90', '180', '270', '0'];
+  $('pClose').onclick = () => close();
+  $('pShare').onclick = () => { const it = cur(); if (it) Native.call('share', { ids: [it.id] }); };
+  $('bigPlay').onclick = () => { setupAudio(); video.paused ? video.play().catch(() => {}) : video.pause(); show(true); };
+  $('volBtn').onclick = () => { setupAudio(); pmenu.hidden = true; $('moreBtn').classList.remove('on'); boostRow.hidden = !boostRow.hidden; $('volBtn').classList.toggle('on', !boostRow.hidden); show(true); };
+  $('muteBtn').onclick = () => { video.muted = !video.muted; save('muted', video.muted); show(true); };
+  $('boostRange').oninput = e => { boost = e.target.value / 100; save('boost', boost); if (video.muted && boost > 0) video.muted = false; applyBoost(); show(true); };
+  $('rotBtn').onclick = () => { rot = ROTS[(ROTS.indexOf(rot) + 1) % ROTS.length]; save('rot', rot); layout(); show(true); };
+  $('cpBtn').onclick = () => { checkpoint(); show(true); };
+  $('queueBtn').onclick = () => {
+    $('queueList').innerHTML = queue.map((it, i) => '<button class="opt' + (i === qi ? ' on' : '') + '" data-i="' + i + '"><em>' + (i === qi ? I('play') : i + 1) + '</em><span class="g"></span></button>').join('');
+    $('queueList').querySelectorAll('.opt').forEach((b, i) => { b.querySelector('.g').textContent = queue[i].name; b.onclick = () => { UI.closeSheets(); playItem(i); }; });
+    UI.openSheet('queueSheet');
+  };
+  $('moreBtn').onclick = () => { boostRow.hidden = true; $('volBtn').classList.remove('on'); pmenu.hidden = !pmenu.hidden; $('moreBtn').classList.toggle('on', !pmenu.hidden); show(true); };
+  pmenu.addEventListener('click', e => {
+    const b = e.target.closest('.li'); if (!b) return;
+    const a = b.dataset.a;
+    if (a === 'lock') setLocked(true);
+    else if (a === 'clean') setClean(true);
+    else if (a === 'speed') { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; video.playbackRate = speed; $('speedVal').textContent = speed === 1 ? 'Normal' : speed + 'x'; show(true); }
+    else if (a === 'mix') { mixOn = !mixOn; save('mix', mixOn); applyMix(); show(true); }
+    else if (a === 'settings') { show(false); renderSettings(); UI.openSheet('setSheet'); }
+  });
+  function seg(id, val, set) {
+    const el = $(id);
+    el.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === String(val())); b.onclick = () => { set(b.dataset.v); seg(id, val, set); }; });
+  }
+  function renderSettings() {
+    seg('fitSeg', () => fit, v => { fit = v; save('fit', v); layout(); });
+    seg('startSeg', () => startSound, v => { startSound = v; save('startsound', v); });
+    seg('skipSeg', () => skipAhead, v => { skipAhead = +v; save('skip', v); });
+  }
+
+  // ---------- open and close ----------
+  function open(items, index) {
+    queue = items.map(it => ({ id: it.id, name: it.name, src: it.src, cp: [] }));
+    if (!queue.length) return;
+    isOpen = true; locked = false; clean = false; speed = 1; $('speedVal').textContent = 'Normal';
+    $('player').classList.remove('clean'); $('unlock').hidden = true;
+    UI.showView('player');
+    Native.call('bars', { hidden: true });
+    video.muted = startSound === 'off' ? true : startSound === 'on' ? false : load('muted', 'false') === 'true';
+    setupAudio(); applyMix(); layout();
+    playItem(index || 0);
+    show(false);                               // a video opens with nothing on top
+    requestAnimationFrame(tick);
+  }
+  function close() {
+    isOpen = false; clearTimeout(hideTimer);
+    video.pause(); video.removeAttribute('src'); video.load();
+    Native.call('bars', { hidden: false });
+    UI.closeSheets(); UI.showView('videos');
+  }
+
+  window.Player = { open, close, _test: { show, setClean, setLocked, checkpoint, openMenu: () => $('moreBtn').onclick(), openBoost: () => $('volBtn').onclick(), openQueue: () => $('queueBtn').onclick(), openSettings: () => { renderSettings(); UI.openSheet('setSheet'); }, seek: t => new Promise(r => { video.addEventListener('seeked', r, { once: true }); video.currentTime = t; }) } };
+})();
