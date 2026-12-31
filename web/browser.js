@@ -247,7 +247,9 @@
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cardOf = id => [...$('tabGrid').children].find(c => c.dataset.id === id);
   let slow = 1;                                             // the build films the animation once in slow motion
-  const fly = () => ({ duration: 420 * slow, easing: 'cubic-bezier(.3,.8,.25,1)', fill: 'forwards' });
+  // The curve starts gently on purpose. The first moving picture can come a few frames late; with a fast start it had
+  // by then covered a third of the way and seemed to jump, with this one it has hardly moved.
+  const fly = () => ({ duration: 440 * slow, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
   const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
   const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
   // The picture, ready to be drawn (nothing flies before that); null if there is none or it takes too long.
@@ -290,15 +292,18 @@
       tabList = await (pre && pre.home === tab.home && performance.now() - pre.at < 1500 ? pre.list : Native.call('tabs', { home: tab.home })) || [];   // "home": the start page is on screen right now, so a picture of it can be taken
       kind = tab.private ? 'p' : 'n'; $('tabSearch').value = '';
       drawTabs();
-      const t = tabList.find(x => x.active), img = t && t.thumb && !still() ? await picture(t.thumb) : null;
+      const t = tabList.find(x => x.active), others = [...$('tabGrid').querySelectorAll('.shot img')].slice(0, 8).map(i => i.decode ? i.decode().catch(() => {}) : null);
+      const img = t && t.thumb && !still() ? await picture(t.thumb) : null;
+      if (img) await within(Promise.all(others), 120);                     // the other windows' pictures too if they are quick, so nothing new has to be drawn while the picture flies
       UI.openPage('tabsPage');
       const card = img && cardOf(t.id);
       if (!card) { page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease' }); return; }
       card.scrollIntoView({ block: 'center' });
       const shot = card.querySelector('.shot'); shot.style.visibility = 'hidden';
-      const kids = [...page.children].map(el => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 * slow, easing: 'ease' }));     // everything of the overview fades in
+      // The overview stands there in full from the first moment, hidden by the picture (over the page's place), the bar and
+      // the strip (over its bottom row). The picture shrinking and the bar fading uncover it; nothing of it has to fade in.
       const bar = lift(1, 0), fl = morph(img, from, shot.getBoundingClientRect(), true);
-      await run([...fl.moves, ...bar.moves, ...kids]);
+      await run([...fl.moves, ...bar.moves]);
       shot.style.visibility = '';
       const own = shot.querySelector('img');                               // the window's own picture stands, fully there, before the flying one goes
       if (own) { own.style.transition = 'none'; own.classList.add('in'); if (own.decode) await within(own.decode().catch(() => {}), 300); }
