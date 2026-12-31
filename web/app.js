@@ -217,7 +217,7 @@
     if (h === 'ui') return;                                // the finger tests start from the plain start page
     if (h.startsWith('p-')) {                              // pretend Premium screens
       const P = Premium._test;
-      if (h !== 'p-active' && h !== 'p-done' && h !== 'p-trim') P.clear();
+      if (h !== 'p-active' && h !== 'p-done' && !h.startsWith('p-trim')) P.clear();
       if (h === 'p-offer') Premium.open();
       else if (h === 'p-pay') { Premium.open(); await P.getPremium(); }
       else if (h === 'p-paid') { Premium.open(); await P.getPremium(); await wait(1300); P.pay('paid'); }
@@ -226,7 +226,7 @@
       else if (h === 'p-active') { P.grant(); Premium.open(); }
       else if (h === 'p-lock') { UI.openPage('videos'); Premium.need('trim'); }
       else if (h === 'p-ended') { P.grant(300); await wait(1500); }
-      else if (h === 'p-trim') { P.grant(); UI.openPage('videos'); Premium.trim(sorted()[0]); await wait(3500); }
+      else if (h.startsWith('p-trim')) { P.grant(); UI.openPage('videos'); Premium.trim(sorted()[0]); await wait(3500); }   // p-trim-2, p-trim-3: the same again, it once went wrong only now and then
       else if (h === 'p-speed') { Player.open([sorted()[0]], 0, { loop: true }); await wait(1500); Player.reveal('speed'); }
       await wait(900); return;
     }

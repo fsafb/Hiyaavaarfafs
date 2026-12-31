@@ -216,18 +216,17 @@
     tv.play().catch(() => {});
     // Stop only once the pictures really run (a second one came). A stop right on the heels of the start can get lost
     // on the iPhone: the video then runs on while it counts as stopped.
-    for (let t0 = performance.now(); eye.n < 2 && clip === mine && performance.now() - t0 < 1900;) await nap(30);
+    // A slow start (a big file, a busy phone) gets more time as long as no picture came at all: stopping before the
+    // first picture would leave the preview black.
+    for (let t0 = performance.now(); eye.n < 2 && clip === mine && performance.now() - t0 < (eye.n || !tv.requestVideoFrameCallback ? 1900 : 6000);) await nap(30);
     tv.pause(); await once('pause', 300);
     if (clip === mine) head = eye.first > 0 && eye.first < 1 ? eye.first + 0.001 : 0;
-    // Back to the start handle, and a look whether the right picture stands there: one that was still on its way
-    // can arrive late and stay on screen. If it is the wrong one, or if pictures keep coming, the same again.
+    // Back to the start handle. If pictures still keep coming after that, the stop got lost: the same again.
+    // (The reports of pictures can arrive late, so they only tell "running or not", not which picture stands.)
     for (let i = 0; i < 3 && clip === mine; i++) {
-      const spot = Math.max(a, head);
-      tv.pause();
-      if (i) { tv.currentTime = Math.min(spot + 0.5, dur); await once('seeked', 1200); }   // to a clearly different picture first: then the way back surely brings a new one
-      tv.currentTime = spot; await once('seeked', 1200);
+      tv.pause(); tv.currentTime = Math.max(a, head); await once('seeked', 1200);
       const n = eye.n; await nap(220);
-      if (eye.n - n < 2 && (eye.at < 0 || Math.abs(eye.at - spot) < 0.03)) break;
+      if (eye.n - n < 2) break;
       restops++;
     }
     if (clip === mine) tv.muted = false;

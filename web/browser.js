@@ -264,10 +264,15 @@
     c.animate(open ? [whole, part] : [part, whole], fly());
     return g.animate(open ? [big, little] : [little, big], fly()).finished.catch(() => {}).then(() => g);
   }
-  function lift(from, to) {                                  // the bar over the overview, fading out or in
-    const bar = $('bbar'); bar.classList.add('lift');
-    const a = bar.animate([{ opacity: from }, { opacity: to }], { duration: 240 * slow, easing: 'ease', fill: 'forwards' });
-    return () => { a.cancel(); bar.classList.remove('lift'); };
+  // The bar over the overview, fading out or in. A strip in the page's colour goes with it and covers the part of the
+  // Tabs/Private switch that sticks out above the bar, so the switch is never seen cut in half.
+  function lift(from, to) {
+    const bar = $('bbar'), lid = document.createElement('div'), top = bar.getBoundingClientRect().top, sw = $('tabsPage').querySelector('.tkind').getBoundingClientRect();
+    lid.className = 'lid'; Object.assign(lid.style, { top: Math.min(sw.top, top) + 'px', height: Math.max(0, top - sw.top) + 'px' });
+    document.body.appendChild(lid); bar.classList.add('lift');
+    const how = { duration: 240 * slow, easing: 'ease', fill: 'forwards' }, a = bar.animate([{ opacity: from }, { opacity: to }], how);
+    lid.animate([{ opacity: from }, { opacity: to }], how);
+    return () => { a.cancel(); bar.classList.remove('lift'); lid.remove(); };
   }
   async function openTabs() {
     if (flying) return; flying = true;
@@ -282,11 +287,11 @@
       if (!card) { page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease' }); return; }
       card.scrollIntoView({ block: 'center' });
       const shot = card.querySelector('.shot'); shot.style.visibility = 'hidden';
-      // everything of the overview fades in; the Tabs/Private switch waits until the bar over it is nearly gone, so it is never seen cut in half
-      [...page.children].forEach(el => el.animate([{ opacity: 0 }, { opacity: 1 }], el.classList.contains('tkind') ? { duration: 200 * slow, delay: 170 * slow, easing: 'ease', fill: 'backwards' } : { duration: 260 * slow, easing: 'ease' }));
+      [...page.children].forEach(el => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 * slow, easing: 'ease' }));     // everything of the overview fades in
       const drop = lift(1, 0), g = await morph(img, from, shot.getBoundingClientRect(), true);
       shot.style.visibility = '';
-      const own = shot.querySelector('img'); if (own && own.decode) await within(own.decode().catch(() => {}), 300);   // the window's own picture is drawn before the flying one goes
+      const own = shot.querySelector('img');                               // the window's own picture stands, fully there, before the flying one goes
+      if (own) { own.style.transition = 'none'; own.classList.add('in'); if (own.decode) await within(own.decode().catch(() => {}), 300); }
       await frames(2); g.remove(); drop();
     } finally { flying = false; }
   }
@@ -298,9 +303,8 @@
       const [, img] = await Promise.all([Native.call('tabSelect', { id }), fly ? picture(t.thumb) : null]);
       if (!img) { UI.closePage('tabsPage'); return; }
       shot.style.visibility = 'hidden';
-      const low = [...$('tabsPage').querySelectorAll('.tkind,.tfoot')].map(el => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 130 * slow, easing: 'ease', fill: 'forwards' }));   // the bottom row makes room for the bar
       const drop = lift(0, 1), g = await morph(img, pageRect(t.home), shot.getBoundingClientRect(), false);
-      UI.closePage('tabsPage', true); drop(); low.forEach(a => a.cancel());   // the real page is underneath by now
+      UI.closePage('tabsPage', true); drop();                              // the real page is underneath by now
       await g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease', fill: 'forwards' }).finished.catch(() => {});
       g.remove();
     } finally { flying = false; }
@@ -315,7 +319,7 @@
       const t = shown[i];
       el.querySelector('i').textContent = t.home ? 'H' : letter(t.host || t.url); el.querySelector('.tt span').textContent = t.home ? 'Start page' : (t.title || t.host || t.url);
       const shot = el.querySelector('.shot'), blank = () => { shot.innerHTML = I(t.home ? 'home' : 'globe'); };
-      if (t.thumb) { const im = new Image(); im.alt = ''; im.onerror = blank; im.src = t.thumb; shot.appendChild(im); } else blank();
+      if (t.thumb) { const im = new Image(); im.alt = ''; im.onerror = blank; im.onload = () => im.classList.add('in'); im.src = t.thumb; shot.appendChild(im); } else blank();
       el.onclick = async e => {
         if (e.target.closest('.tx')) { tabList = await Native.call('tabClose', { id: t.id }) || []; drawTabs(); return; }
         leaveTabs(t.id);

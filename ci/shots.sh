@@ -86,7 +86,7 @@ kill -INT $FILM 2> /dev/null                                # "stop": the record
 for i in $(seq 1 20); do kill -0 $FILM 2> /dev/null || break; sleep 1; done
 kill -KILL $FILM 2> /dev/null                               # it did not stop by itself; the build must not hang on it
 echo "film: $(ls -l "$OUT/tabs.mov" 2> /dev/null | awk '{print $5}') bytes, app ready: $([ -f "$DATA/Library/Caches/ready.txt" ] && echo yes || echo no)" >> "$OUT/simulator.txt"
-for s in p-offer p-pay p-paid p-fail p-done p-active p-lock p-ended p-trim p-speed; do     # the pretend Premium
+for s in p-offer p-pay p-paid p-fail p-done p-active p-lock p-ended p-trim p-trim-2 p-trim-3 p-speed; do     # the pretend Premium
   shot "$s" 60 -uitest
 done
 
