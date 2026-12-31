@@ -286,7 +286,8 @@
     if (flying) return; flying = true;
     try {
       const from = pageRect(tab.home), page = $('tabsPage');
-      tabList = await Native.call('tabs', { home: tab.home }) || [];       // "home": the start page is on screen right now, so a picture of it can be taken
+      const pre = early; early = null;                                     // asked for when the finger went down, a tenth of a second ago
+      tabList = await (pre && pre.home === tab.home && performance.now() - pre.at < 1500 ? pre.list : Native.call('tabs', { home: tab.home })) || [];   // "home": the start page is on screen right now, so a picture of it can be taken
       kind = tab.private ? 'p' : 'n'; $('tabSearch').value = '';
       drawTabs();
       const t = tabList.find(x => x.active), img = t && t.thumb && !still() ? await picture(t.thumb) : null;
@@ -340,6 +341,9 @@
     $('tabsCloseAll').disabled = !mine.length;
   }
   $('bTabs').onclick = openTabs;
+  // The picture of the page takes the iPhone a moment. Asking for it when the finger goes down, not when it lifts, saves that moment.
+  let early = null;
+  $('bTabs').addEventListener('pointerdown', () => { if (!flying) early = { at: performance.now(), home: tab.home, list: Native.call('tabs', { home: tab.home }) }; });
   $('tabSearch').addEventListener('input', drawTabs);
   $('tabKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { kind = b.dataset.v; drawTabs(); } });
   $('tabNew').onclick = async () => { await Native.call('tabOpen', { private: kind === 'p' }); UI.closePage('tabsPage'); };
