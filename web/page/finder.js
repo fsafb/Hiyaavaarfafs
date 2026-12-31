@@ -7,7 +7,7 @@
     if (!/^https?:/.test(src) || seen[src]) return;
     seen[src] = 1; sent++;
     var d = v && isFinite(v.duration) ? v.duration : 0;
-    webkit.messageHandlers.hiyaaPage.postMessage({ src: src, w: v && v.videoWidth || 0, h: v && v.videoHeight || 0, d: d, page: location.href, title: document.title });
+    webkit.messageHandlers.hiyaaPage.postMessage({ src: src, w: v && v.videoWidth || 0, h: v && v.videoHeight || 0, d: d, page: location.href, title: document.title, poster: v && v.poster || '' });
   }
   function report(v) {
     var s = v.currentSrc || v.src || '';

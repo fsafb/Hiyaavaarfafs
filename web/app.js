@@ -237,6 +237,17 @@
       else if (h === 'b-small') Browser._test.setSmall(true);
       else if (h === 'b-tabs') { await Native.call('go', { text: site }); await wait(Native.isNative ? 3500 : 100); await Native.call('tabOpen', {}); await Browser.openTabs(); }
       else if (h === 'b-settings') Browser.openSettings();
+      else if (h === 'b-which') { await Native.call('go', { text: site }); await wait(Native.isNative ? 6000 : 300); const st = Browser.state(); Downloads.fromSite(st.videos || [], st); await wait(Native.isNative ? 7000 : 600); }
+      else if (h === 'b-icon') { Browser.openSettings(); await wait(600); $('setBody').scrollTop = 99999; }
+      else if (h === 'b-film') {                           // the tab animation by itself, for the build's film: page -> little window -> page, then once more in slow motion
+        await Native.call('go', { text: site }); await wait(Native.isNative ? 4000 : 300);
+        for (const k of [1, 1, 5]) {
+          Browser._test.slow(k); await Browser.openTabs(); await wait(700);
+          const card = document.querySelector('#tabGrid .tabc.on'); if (card) card.click();
+          await wait(700 + 600 * k);
+        }
+        Browser._test.slow(1);
+      }
       else if (h === 'b-history') await Browser.openHistory();
       else if (h === 'b-histmenu') { await Browser.openHistory(); await wait(700); const m = document.querySelector('#histList .more'); if (m) m.click(); }
       else if (h === 'b-engine') { await wait(700); $('engBtn').click(); }

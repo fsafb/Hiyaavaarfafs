@@ -67,9 +67,25 @@ for s in b-web b-small b-menu b-search; do
   shot "$s" 60 -uitest -site "${SITE}page.html"
 done
 shot selftest-web 480 -uitest -site "$SITE"     # compiling the big blocking lists for the first time takes a while
-for s in b-tabs b-settings b-history b-histmenu; do
+for s in b-tabs b-settings b-icon b-history b-histmenu; do
   shot "$s" 60 -uitest -site "${SITE}tapped.html"
 done
+shot b-which 60 -uitest -site "${SITE}two.html"      # two videos on one page: the list with a still of each
+# A short film of the tab animation (the page flies into its little window and back), to be looked at frame by frame.
+xcrun simctl terminate "$UDID" $ID > /dev/null 2>&1
+rm -f "$DATA/Library/Caches/ready.txt"
+set -m                                                      # a job of its own, so it hears the "stop" signal below
+xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/tabs.mov" > "$OUT/film.txt" 2>&1 &
+FILM=$!
+set +m
+sleep 3
+xcrun simctl launch "$UDID" $ID -uitest -site "${SITE}page.html" -screen b-film > /dev/null
+for i in $(seq 1 60); do [ -f "$DATA/Library/Caches/ready.txt" ] && break; sleep 1; done
+sleep 1
+kill -INT $FILM 2> /dev/null                                # "stop": the recorder then finishes its file
+for i in $(seq 1 20); do kill -0 $FILM 2> /dev/null || break; sleep 1; done
+kill -KILL $FILM 2> /dev/null                               # it did not stop by itself; the build must not hang on it
+echo "film: $(ls -l "$OUT/tabs.mov" 2> /dev/null | awk '{print $5}') bytes, app ready: $([ -f "$DATA/Library/Caches/ready.txt" ] && echo yes || echo no)" >> "$OUT/simulator.txt"
 for s in p-offer p-pay p-paid p-fail p-done p-active p-lock p-ended p-trim p-speed; do     # the pretend Premium
   shot "$s" 60 -uitest
 done

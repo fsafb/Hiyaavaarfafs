@@ -181,6 +181,35 @@ final class HiyaaUITests: XCTestCase {
         } else {
             result("buying with Face ID unlocks Premium", false, "the Premium page did not open")
         }
+
+        // ---- the black app icon from Settings; iOS itself confirms the change, and the Home Screen shows it ----
+        thing("Yay", wait: 2)?.tap()
+        if thing("Premium", wait: 5) == nil { app.terminate(); app.launch(); _ = thing("Search or type a link", wait: 40) }
+        thing("Settings")?.tap()
+        if thing("Hide cookie banners", wait: 8) != nil {
+            let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            for _ in 0..<3 { middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))); sleep(1) }
+            if let black = thing("Black icon", wait: 5) {
+                press(black)
+                let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+                var said = false
+                for _ in 0..<10 where !said {
+                    for side in [app, springboard] where !said && side.alerts.buttons["OK"].exists { side.alerts.buttons["OK"].tap(); said = true }
+                    if !said { sleep(1) }
+                }
+                sleep(1)
+                picture("ui-7-icon-chosen")
+                result("choosing the black icon in Settings changes the app icon (iOS confirms it)", said)
+                XCUIDevice.shared.press(.home)
+                sleep(2)
+                if !springboard.icons["Hiyaa"].isHittable { springboard.swipeLeft(); sleep(2) }
+                picture("ui-8-home")
+            } else {
+                result("choosing the black icon in Settings changes the app icon (iOS confirms it)", false, "the icon choice was not found in Settings")
+            }
+        } else {
+            result("choosing the black icon in Settings changes the app icon (iOS confirms it)", false, "Settings did not open")
+        }
         XCTAssertEqual(failed, 0, "\(failed) check(s) failed, see the UIRESULT lines")
     }
 }

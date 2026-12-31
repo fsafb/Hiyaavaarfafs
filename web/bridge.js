@@ -95,6 +95,7 @@
       case 'move': pick(a.ids).forEach(v => v.folder = a.folder); return { ok: true };
       case 'stateSet': return { ok: true };
       case 'info': return { version: 'dev', build: 'browser' };
+      case 'appIcon': if (a && 'name' in a) window.__appIcon = a.name; return { ok: true, can: true, name: window.__appIcon || '' };
       case 'share': case 'bars': return { ok: true };
       case 'poke': setTimeout(() => window.__native.event('library', null), 0); return { ok: true };
       case 'pickFiles': case 'pickPhotos': return { added: 0 };

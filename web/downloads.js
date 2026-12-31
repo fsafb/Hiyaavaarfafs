@@ -167,21 +167,51 @@
 
   // ---------- videos found on a website ----------
   // Asks which one (if the page has several) and, for videos that come in pieces, which quality.
+  // A still of each video, fetched straight from the video's own address, so several videos on one page can be told apart.
+  // The website's own picture for the video (if it named one) lies underneath; without either, the camera symbol stays.
+  let stopStills = () => {};
+  function stills(list, rows) {
+    const made = [];
+    list.querySelectorAll('.pv').forEach((box, k) => {
+      const v = rows[k].pic; if (!v || !/^https?:/.test(v.src || '')) return;
+      if (/^https?:/.test(v.poster || '')) { const im = new Image(); im.alt = ''; im.onload = () => im.classList.add('has'); im.onerror = () => im.remove(); im.src = v.poster; box.appendChild(im); }
+      if (k >= 6) return;                                    // a long list does not load them all
+      const el = document.createElement('video'), at = v.d ? Math.min(v.d * 0.15, 20) : 1.5;
+      el.muted = true; el.playsInline = true; el.preload = 'auto'; el.setAttribute('muted', ''); el.setAttribute('playsinline', ''); el.disableRemotePlayback = true;
+      const drop = () => { clearTimeout(timer); try { el.pause(); el.removeAttribute('src'); el.load(); } catch (e) {} el.remove(); };
+      const timer = setTimeout(() => { if (!el.classList.contains('has')) drop(); }, 9000);      // the website does not hand it out to anyone but its own page
+      const show = () => { if (el.readyState >= 2 && !el.seeking && !el.classList.contains('has')) { el.pause(); el.classList.add('has'); clearTimeout(timer); } };
+      el.addEventListener('loadedmetadata', () => {          // not the very first picture: that is often black
+        try { el.currentTime = Math.min(at, (isFinite(el.duration) && el.duration > 0 ? el.duration : at * 2) / 2); } catch (e) {}
+        const p = el.play(); if (p && p.catch) p.catch(() => {});        // muted and only until its picture stands; the iPhone loads nothing of a video that never played
+      }, { once: true });
+      ['seeked', 'timeupdate', 'loadeddata', 'canplay'].forEach(n => el.addEventListener(n, show));
+      el.addEventListener('error', drop);
+      el.src = v.src; box.appendChild(el); made.push(drop);
+    });
+    return () => { made.forEach(f => f()); };
+  }
   function pick(title, rows) {
     return new Promise(done => {
       if (rows.length === 1) { done(rows[0].value); return; }
-      $('qWarn').hidden = true; $('qList').innerHTML = rows.map(() => '<button class="opt"><span class="g"><span></span><small></small></span>' + I('chev', 's') + '</button>').join('');
+      stopStills(); stopStills = () => {};
+      $('qWarn').hidden = true; $('qList').innerHTML = rows.map(r => '<button class="opt">' + (r.pic ? '<i class="pv">' + I('cam', 's') + '</i>' : '') + '<span class="g"><span></span><small></small></span>' + I('chev', 's') + '</button>').join('');
       $('qList').querySelectorAll('.opt').forEach((b, k) => {
         b.querySelector('.g span').textContent = rows[k].label; b.querySelector('small').textContent = rows[k].small || ''; b.querySelector('small').hidden = !rows[k].small;
         b.onclick = () => { UI.closeSheets(); done(rows[k].value); };
       });
       $('qTitle').textContent = title; UI.openSheet('qSheet');
+      if (rows.some(r => r.pic)) {
+        stopStills = stills($('qList'), rows);
+        const gone = new MutationObserver(() => { if ($('qSheet').hidden) { gone.disconnect(); stopStills(); stopStills = () => {}; } });     // sheet closed: nothing keeps loading
+        gone.observe($('qSheet'), { attributes: true, attributeFilter: ['hidden'] });
+      }
     });
   }
   const mins = d => d ? (d >= 3600 ? Math.floor(d / 3600) + ' h ' : '') + Math.max(1, Math.round(d % 3600 / 60)) + ' min' : '';
   async function fromSite(videos, page) {
     if (!videos.length) return;
-    const v = await pick('Which video?', videos.map((x, i) => ({ value: x, label: 'Video ' + (i + 1) + (x.h ? ' · ' + Math.min(x.w, x.h) + 'p' : ''), small: [x.w && x.h ? x.w + '×' + x.h : '', mins(x.d)].filter(Boolean).join(' · ') })));
+    const v = await pick('Which video?', videos.map((x, i) => ({ value: x, label: 'Video ' + (i + 1) + (x.h ? ' · ' + Math.min(x.w, x.h) + 'p' : ''), small: [x.w && x.h ? x.w + '×' + x.h : '', mins(x.d)].filter(Boolean).join(' · '), pic: x })));
     const name = (v.title || page.title || page.host || 'video').replace(/\s+/g, ' ').trim().slice(0, 60) || 'video';
     const pieces = /\.m3u8(\?|#|$)/i.test(v.src);
     let url = v.src, audio = '';

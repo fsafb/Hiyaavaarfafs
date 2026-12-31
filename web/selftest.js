@@ -211,6 +211,21 @@ window.SelfTestWeb = async function (SITE) {
     await Native.call('cancelDownload', { id: 'stopme' });
     const st = await stop; await wait(1500);
     ok('a download in pieces can be stopped', st.state === 'cancelled' && !(await Native.call('list')).some(v => v.source === 'web:test:stop'), st.state);
+    await Native.call('go', { text: SITE + 'two.html' }); await loaded('Two videos');
+    const two = await until(async () => { const s = await state(); return (s.videos || []).length >= 2 ? s : null; }, 15000);
+    if (two) {
+      Downloads.fromSite(two.videos, two);
+      const shown = await until(() => document.querySelectorAll('#qList .pv video.has').length >= 2, 15000);
+      const rows = [...document.querySelectorAll('#qList .opt')].map(o => {
+        const v = o.querySelector('.pv video'), im = o.querySelector('.pv img');
+        return (v ? (v.classList.contains('has') ? 'still at ' + v.currentTime.toFixed(1) + ' s' + (v.paused ? '' : ', STILL RUNNING') : 'no still yet (state ' + v.readyState + (v.error ? ', error ' + v.error.code : '') + ')') : 'no still') + (im ? ', site picture' + (im.classList.contains('has') ? '' : ' not loaded') : '');
+      });
+      ok('two videos on one page: the "Which video?" list shows a small still of each', !!shown && rows.length === 2, rows.join(' | '));
+      UI.closeSheets(); await wait(700);
+      ok('closing that list stops the stills from loading', !document.querySelector('#qList video'));
+    } else ok('two videos on one page are both found', false, J((await state()).videos));
+    const appIcon = await Native.call('appIcon');
+    ok('the app carries a second (black) icon and iOS allows swapping', !!appIcon && appIcon.can === true && appIcon.name === '', J(appIcon));
   } catch (e) { out.push('FAIL the browser self-test broke off — ' + e.message); }
   await Native.call('nav', { a: 'home' });
   return out;

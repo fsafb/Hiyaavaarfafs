@@ -60,6 +60,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 .opt+.opt{border-top:1px solid var(--hair)}
 .opt em{width:40px;height:40px;border-radius:50%;background:var(--abg);color:var(--accent);display:grid;place-items:center;font-style:normal;flex-shrink:0}
 .opt .g{flex:1}.opt.on{color:var(--accent)}
+.pv{position:relative;width:74px;height:46px;border-radius:12px;background:var(--btn);overflow:hidden;flex-shrink:0;display:grid;place-items:center;color:var(--muted);font-style:normal}
+.pv video,.pv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s ease;pointer-events:none}.pv .has{opacity:1}
 .txtbtn{display:block;width:100%;text-align:center;font-weight:800;font-size:15.5px;height:48px;margin-top:6px}
 .toast2{position:fixed;left:12px;right:12px;bottom:calc(var(--sb) + var(--tb,66px) + 10px);z-index:13;min-height:50px;border-radius:25px;background:#3a2c34;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 9px 6px 18px;font-weight:800;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 .toast2 .undo{color:var(--accent);background:rgba(255,255,255,.08)}
@@ -257,10 +259,10 @@ html,body{background:transparent}
 .addr input{border:0;background:none;height:100%;padding:0;border-radius:0;font-size:16px}.addr input:focus{box-shadow:none}
 .addr:focus-within{box-shadow:inset 0 0 0 2px var(--accent)}
 .addr .i{width:38px;height:38px;border-radius:50%}.addr .i.get{color:var(--accent)}
-.brow{display:flex;justify-content:space-between;margin-top:6px;padding:0 4px}
-.brow .i{width:58px;height:48px;border-radius:24px}.brow .i:disabled{opacity:.3}.brow .i.on{background:var(--abg);color:var(--accent)}
-.tcount{min-width:26px;height:26px;border:2px solid currentColor;border-radius:9px;display:grid;place-items:center;font-size:12.5px;font-weight:800;padding:0 3px}
-.i.dot::after{content:'';position:absolute;top:8px;right:13px;width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--sheet)}
+.brow{display:flex;justify-content:space-between;margin-top:6px;padding:0 8px}
+.brow .i{width:48px;height:48px;border-radius:50%}.brow .i .ic{width:29px;height:29px;stroke-width:1.85}.brow .i:disabled{opacity:.3}.brow .i.on{background:var(--abg);color:var(--accent)}
+.tcount{min-width:29px;height:29px;border:2.2px solid currentColor;border-radius:10px;display:grid;place-items:center;font-size:13.5px;font-weight:800;padding:0 3px}
+.i.dot::after{content:'';position:absolute;top:6px;right:5px;width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--sheet)}
 /* around a website */
 #web{position:fixed;inset:0;pointer-events:none}
 .wtop{position:absolute;left:0;right:0;top:0;height:var(--st);background:var(--bg)}
@@ -277,10 +279,11 @@ html,body{background:transparent}
 .tabc .tt i{width:22px;height:22px;border-radius:50%;background:var(--abg);color:var(--accent);display:grid;place-items:center;font-style:normal;font-size:12px;flex-shrink:0}
 .tabc .tt span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .tabc .tx{position:relative;width:32px;height:32px;display:grid;place-items:center;flex-shrink:0}.tabc .tx::after{content:'';position:absolute;inset:-6px}
-.tabc .shot{height:124px;background:#241a20 top center/cover;display:grid;place-items:center;color:#6f5f67}
+.tabc .shot{position:relative;aspect-ratio:3/4;background:#241a20;display:grid;place-items:center;color:#6f5f67;overflow:hidden}
+.tabc .shot img,.ghost img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}.tabc .shot img{position:absolute;inset:0}
 .tkind{display:flex;justify-content:center;padding:10px 0}.tkind .seg button{padding:0 18px;height:36px}
 .tfoot{display:flex;align-items:center;justify-content:space-between;margin:0 14px calc(var(--sb) + 10px);padding:8px 20px;border-radius:36px;background:var(--card)}
-.btn.big{width:54px;height:54px}
+.btn.xl{width:54px;height:54px}
 #tabScroll{padding-bottom:16px}
 /* menu */
 .adrow{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;text-align:left;margin-bottom:10px}
@@ -293,6 +296,7 @@ html,body{background:transparent}
 .srw+.srw{border-top:1px solid var(--hair)}.srw .g{flex:1;min-width:0}.srw small{display:block;color:var(--muted);font-size:12.5px;font-weight:600;margin-top:1px;line-height:1.3}
 .srw .val{color:var(--muted);display:flex;align-items:center;gap:4px;font-size:14px}.srw.red{color:var(--red)}
 .srw .seg button{padding:0 9px}
+.icons{display:flex;gap:14px;padding:3px}.icons button{position:relative;width:52px;height:52px;border-radius:13px;overflow:hidden;transition:box-shadow .2s ease}.icons img{display:block;width:100%;height:100%}.icons button.on{box-shadow:0 0 0 2px var(--card),0 0 0 5px var(--accent)}
 #setBody{padding-bottom:calc(var(--sb) + 30px)}
 /* small dialog near the top, so the keyboard never covers its text field */
 .msheet.high{top:calc(var(--st) + 70px);bottom:auto;left:16px;right:16px;border-radius:30px;padding:18px 16px 6px;animation:drop .3s var(--out)}
@@ -389,4 +393,6 @@ html,body{background:transparent}
 .pi+.pi{border-top:1px solid rgba(255,255,255,.09)}.pi:active{background:rgba(255,255,255,.1)}.pi.red{color:var(--red)}.pi.on{color:var(--accent)}
 .pi .eng{margin:0}
 /* ---------- tabs: the page shrinks into its little window and grows back out of it ---------- */
-.ghost{position:fixed;z-index:9;background:var(--bg) top center/cover no-repeat;pointer-events:none;box-shadow:0 10px 40px rgba(0,0,0,.45)}
+.ghost{position:fixed;z-index:9;pointer-events:none;transform-origin:0 0;will-change:transform}.ghost>div{overflow:hidden;background:var(--bg)}
+#tabsPage.on:not(.out){animation:none}            /* the tab overview is there at once: it has to hide the website while its picture flies */
+.bbar.lift{z-index:8;pointer-events:none}          /* the bar fades over the overview's own bottom row while the picture flies */

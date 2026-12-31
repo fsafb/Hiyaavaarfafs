@@ -42,6 +42,7 @@
   }
   Native.on('scroll', d => setSmall(!!d.down));
   $('bMini').onclick = () => setSmall(false);
+  $('bbar').addEventListener('click', e => { if (small && e.target === $('bbar')) setSmall(false); });   // also the strip under the name, down to the screen's edge
 
   // ---------- the current tab ----------
   function draw() {
@@ -241,37 +242,68 @@
   $('histClear').onclick = clearHistory;
 
   // ---------- tabs ----------
-  // The page shrinks into its little window, and a little window grows back into the page.
+  // The page shrinks into its little window, and a little window grows back into the page. While the picture flies,
+  // the bar and the overview's own bottom row fade into each other, and the website itself is never seen twice.
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cardOf = id => [...$('tabGrid').children].find(c => c.dataset.id === id);
-  const ROUND = '0px 0px 24px 24px';
-  function morph(thumb, from, to, round) {
-    const g = document.createElement('div'), box = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-    g.className = 'ghost'; g.style.backgroundImage = 'url("' + thumb + '")'; Object.assign(g.style, box(from)); document.body.appendChild(g);
-    const a = g.animate([Object.assign(box(from), { borderRadius: round[0] }), Object.assign(box(to), { borderRadius: round[1] })], { duration: 380, easing: 'cubic-bezier(.3,.85,.3,1)', fill: 'forwards' });
-    return a.finished.catch(() => {}).then(() => g);
+  let slow = 1;                                             // the build films the animation once in slow motion
+  const fly = () => ({ duration: 420 * slow, easing: 'cubic-bezier(.3,.8,.25,1)', fill: 'forwards' });
+  const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
+  const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+  // The picture, ready to be drawn (nothing flies before that); null if there is none or it takes too long.
+  const picture = src => within(new Promise(r => { const i = new Image(); i.alt = ''; i.onerror = () => r(null); i.src = src; (i.decode ? i.decode() : Promise.reject()).then(() => r(i), () => { if (i.complete && i.naturalWidth) r(i); else i.onload = () => r(i); }); }), 700).then(i => i || null);
+  let flying = false;
+  // box: the page's place on the screen. card: the picture's place in the little window. open: page -> window.
+  function morph(img, box, card, open) {
+    const g = document.createElement('div'), c = document.createElement('div');
+    const k = card.width / box.width, cut = Math.min(box.height, card.height / k), round = 24 / k;
+    g.className = 'ghost'; Object.assign(g.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px' });
+    c.style.height = box.height + 'px'; img.style.height = box.height + 'px'; c.appendChild(img); g.appendChild(c); document.body.appendChild(g);
+    const big = { transform: 'translate(0px,0px) scale(1)' }, little = { transform: 'translate(' + (card.left - box.left) + 'px,' + (card.top - box.top) + 'px) scale(' + k + ')' };
+    const whole = { height: box.height + 'px', borderRadius: '0px 0px 0px 0px' }, part = { height: cut + 'px', borderRadius: '0px 0px ' + round + 'px ' + round + 'px' };
+    c.animate(open ? [whole, part] : [part, whole], fly());
+    return g.animate(open ? [big, little] : [little, big], fly()).finished.catch(() => {}).then(() => g);
   }
-  const loaded = src => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = src; setTimeout(r, 400); });
+  function lift(from, to) {                                  // the bar over the overview, fading out or in
+    const bar = $('bbar'); bar.classList.add('lift');
+    const a = bar.animate([{ opacity: from }, { opacity: to }], { duration: 240 * slow, easing: 'ease', fill: 'forwards' });
+    return () => { a.cancel(); bar.classList.remove('lift'); };
+  }
   async function openTabs() {
-    const from = pageRect(tab.home);
-    tabList = await Native.call('tabs', { home: tab.home }) || [];       // "home": the start page is on screen right now, so a picture of it can be taken
-    kind = tab.private ? 'p' : 'n'; $('tabSearch').value = '';
-    drawTabs();
-    const t = tabList.find(x => x.active);
-    if (t && t.thumb && !still()) await loaded(t.thumb);
-    UI.openPage('tabsPage');
-    const card = t && t.thumb && !still() && cardOf(t.id); if (!card) return;
-    card.scrollIntoView({ block: 'center' });
-    const shot = card.querySelector('.shot'); shot.style.visibility = 'hidden';
-    const g = await morph(t.thumb, from, shot.getBoundingClientRect(), ['0px', ROUND]);
-    shot.style.visibility = ''; g.remove();
+    if (flying) return; flying = true;
+    try {
+      const from = pageRect(tab.home), page = $('tabsPage');
+      tabList = await Native.call('tabs', { home: tab.home }) || [];       // "home": the start page is on screen right now, so a picture of it can be taken
+      kind = tab.private ? 'p' : 'n'; $('tabSearch').value = '';
+      drawTabs();
+      const t = tabList.find(x => x.active), img = t && t.thumb && !still() ? await picture(t.thumb) : null;
+      UI.openPage('tabsPage');
+      const card = img && cardOf(t.id);
+      if (!card) { page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease' }); return; }
+      card.scrollIntoView({ block: 'center' });
+      const shot = card.querySelector('.shot'); shot.style.visibility = 'hidden';
+      // everything of the overview fades in; the Tabs/Private switch waits until the bar over it is nearly gone, so it is never seen cut in half
+      [...page.children].forEach(el => el.animate([{ opacity: 0 }, { opacity: 1 }], el.classList.contains('tkind') ? { duration: 200 * slow, delay: 170 * slow, easing: 'ease', fill: 'backwards' } : { duration: 260 * slow, easing: 'ease' }));
+      const drop = lift(1, 0), g = await morph(img, from, shot.getBoundingClientRect(), true);
+      shot.style.visibility = '';
+      const own = shot.querySelector('img'); if (own && own.decode) await within(own.decode().catch(() => {}), 300);   // the window's own picture is drawn before the flying one goes
+      await frames(2); g.remove(); drop();
+    } finally { flying = false; }
   }
   async function leaveTabs(id) {
-    const t = tabList.find(x => x.id === id), card = t && cardOf(id), r = card && card.querySelector('.shot').getBoundingClientRect();
-    await Native.call('tabSelect', { id });
-    if (!t || !t.thumb || !r || r.bottom < 0 || r.top > innerHeight || still()) { UI.closePage('tabsPage'); return; }
-    const g = await morph(t.thumb, r, pageRect(t.home), [ROUND, '0px']);
-    UI.closePage('tabsPage', true); setTimeout(() => g.remove(), 80);       // the real page is underneath by now
+    if (flying) return; flying = true;
+    try {
+      const t = tabList.find(x => x.id === id), card = t && cardOf(id), shot = card && card.querySelector('.shot'), r = shot && shot.getBoundingClientRect();
+      const fly = t && t.thumb && r && r.bottom > 0 && r.top < innerHeight && !still();
+      const [, img] = await Promise.all([Native.call('tabSelect', { id }), fly ? picture(t.thumb) : null]);
+      if (!img) { UI.closePage('tabsPage'); return; }
+      shot.style.visibility = 'hidden';
+      const low = [...$('tabsPage').querySelectorAll('.tkind,.tfoot')].map(el => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 130 * slow, easing: 'ease', fill: 'forwards' }));   // the bottom row makes room for the bar
+      const drop = lift(0, 1), g = await morph(img, pageRect(t.home), shot.getBoundingClientRect(), false);
+      UI.closePage('tabsPage', true); drop(); low.forEach(a => a.cancel());   // the real page is underneath by now
+      await g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease', fill: 'forwards' }).finished.catch(() => {});
+      g.remove();
+    } finally { flying = false; }
   }
   function drawTabs() {
     const q = $('tabSearch').value.trim().toLowerCase(), mine = tabList.filter(t => t.private === (kind === 'p'));
@@ -282,7 +314,8 @@
     grid.querySelectorAll('.tabc').forEach((el, i) => {
       const t = shown[i];
       el.querySelector('i').textContent = t.home ? 'H' : letter(t.host || t.url); el.querySelector('.tt span').textContent = t.home ? 'Start page' : (t.title || t.host || t.url);
-      const shot = el.querySelector('.shot'); if (t.thumb) shot.style.backgroundImage = 'url("' + t.thumb + '")'; else shot.innerHTML = I(t.home ? 'home' : 'globe');
+      const shot = el.querySelector('.shot'), blank = () => { shot.innerHTML = I(t.home ? 'home' : 'globe'); };
+      if (t.thumb) { const im = new Image(); im.alt = ''; im.onerror = blank; im.src = t.thumb; shot.appendChild(im); } else blank();
       el.onclick = async e => {
         if (e.target.closest('.tx')) { tabList = await Native.call('tabClose', { id: t.id }) || []; drawTabs(); return; }
         leaveTabs(t.id);
@@ -340,6 +373,15 @@
       if (!await UI.confirm('Clear website data?', 'You will be signed out of every website. Your videos and settings stay.', 'Clear website data')) return;
       await Native.call('siteDataClear'); UI.toast('Website data cleared');
     }, 'red');
+    const look = sec('Look');
+    const ico = line(look, 'App icon', '', '<span class="icons"><button data-v="" aria-label="Pink icon"><img src="img/icon-pink.png" alt=""></button><button data-v="AppIconDark" aria-label="Black icon"><img src="img/icon-black.png" alt=""></button></span>');
+    const paintIco = name => ico.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === name));
+    Native.call('appIcon').then(r => { if (r && r.can === false) { look.previousElementSibling.remove(); look.remove(); } else paintIco(r && r.name || ''); });   // can: false = this iPhone can't swap icons
+    ico.querySelectorAll('button').forEach(b => { b.onclick = async () => {
+      if (b.classList.contains('on')) return;
+      const r = await Native.call('appIcon', { name: b.dataset.v });      // iOS itself then says that the icon changed
+      if (r && r.error) UI.toast(r.error); else paintIco(b.dataset.v);
+    }; });
     c = sec('About');
     const about = line(c, 'Hiyaa', '', '');
     Native.call('info').then(i => { if (i && i.version) about.querySelector('small').textContent = 'Version ' + i.version + ' (' + i.build + ')'; about.querySelector('small').hidden = false; });
@@ -355,5 +397,5 @@
 
   // ---------- start ----------
   Native.call('tabState').then(st => { if (st && st.id) tab = st; draw(); });
-  window.Browser = { openTabs, openMenu, openSettings, openHistory, go, state: () => tab, _test: { setSmall, chrome, siteOf, pageRect } };
+  window.Browser = { openTabs, openMenu, openSettings, openHistory, go, state: () => tab, _test: { setSmall, chrome, siteOf, pageRect, slow: k => { slow = k; }, flying: () => flying } };
 })();

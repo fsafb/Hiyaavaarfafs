@@ -173,6 +173,22 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         case "info":
             let info = Bundle.main.infoDictionary
             reply(id, ["version": info?["CFBundleShortVersionString"] as? String ?? "?", "build": info?["CFBundleVersion"] as? String ?? "?"])
+        case "appIcon":                                      // the pink icon is the app's own, the black one a second icon the app carries
+            let app = UIApplication.shared
+            guard let name = args["name"] as? String else {  // no name: which one is on right now?
+                reply(id, ["name": app.alternateIconName ?? "", "can": app.supportsAlternateIcons])
+                break
+            }
+            guard app.supportsAlternateIcons, name.isEmpty || name == "AppIconDark" else {
+                reply(id, ["error": "The icon can't be changed here."])
+                break
+            }
+            app.setAlternateIconName(name.isEmpty ? nil : name) { [weak self] error in
+                DispatchQueue.main.async {                   // iOS answers on a queue of its own
+                    let answer: [String: Any] = error == nil ? ["ok": true] : ["error": "The icon couldn't be changed."]
+                    self?.reply(id, answer)
+                }
+            }
         case "share":
             let urls = store.shareURLs(for: ids)
             if !urls.isEmpty {

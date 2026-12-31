@@ -734,7 +734,8 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         }
         guard let src = body["src"] as? String, src.hasPrefix("http") else { return }
         let entry: [String: Any] = ["src": src, "w": body["w"] as? Int ?? 0, "h": body["h"] as? Int ?? 0, "d": body["d"] as? Double ?? 0,
-                                    "page": body["page"] as? String ?? "", "title": body["title"] as? String ?? ""]
+                                    "page": body["page"] as? String ?? "", "title": body["title"] as? String ?? "",
+                                    "poster": body["poster"] as? String ?? ""]
         if let i = t.videos.firstIndex(where: { $0["src"] as? String == src }) {
             guard body["h"] as? Int ?? 0 > 0 else { return }         // the second report of a video carries its size and length
             t.videos[i] = entry
