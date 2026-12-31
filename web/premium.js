@@ -201,12 +201,7 @@
     UI.openPage('trimPage'); paintTrim(); cancelAnimationFrame(loop); loop = requestAnimationFrame(trimTick);
   }
   const once = (name, ms) => new Promise(r => { const t = setTimeout(done, ms); function done() { clearTimeout(t); tv.removeEventListener(name, done); r(); } tv.addEventListener(name, done); });
-  // The next picture the trim video puts on screen: resolves with its moment, or with -1 if none comes within "ms".
-  const picture = ms => new Promise(r => {
-    const t = setTimeout(() => r(-1), ms);
-    if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback((now, m) => { clearTimeout(t); r(m.mediaTime); });
-  });
-  const runs = async () => { const p1 = await picture(250); if (p1 < 0) return false; return await picture(250) > p1; };   // two pictures in a row, the second later: it is playing
+  const nap = ms => new Promise(r => setTimeout(r, ms));
   tv.addEventListener('loadedmetadata', async () => {
     dur = isFinite(tv.duration) ? tv.duration : 0; a = 0; b = dur; paintTrim();
     // Some iPhones show nothing of a video that has never played. A silent moment of playing brings up the picture;
@@ -214,17 +209,26 @@
     // In some videos the first picture is due a moment after the start; before it there is nothing to show.
     // The playing notes when the first picture came ("head"), and the preview never rests before that.
     const mine = clip; priming = true; head = 0; restops = 0;
+    const eye = { n: 0, first: -1, at: -1 };               // pictures put on screen so far, the moment of the first and of the newest one
+    const look = (now, m) => { if (!eye.n++) eye.first = m.mediaTime; eye.at = m.mediaTime; if (priming && clip === mine) tv.requestVideoFrameCallback(look); };
+    if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback(look);
     tv.muted = true;
     tv.play().catch(() => {});
-    // Stop only once the pictures really run (the first one, then a later one). A stop that comes right on the heels
-    // of the start can get lost on the iPhone: the video then runs on while it counts as stopped.
-    const first = await picture(1500);
-    for (let i = 0, now = first; i < 4 && clip === mine && first >= 0 && now <= first; i++) now = await picture(300);
+    // Stop only once the pictures really run (a second one came). A stop right on the heels of the start can get lost
+    // on the iPhone: the video then runs on while it counts as stopped.
+    for (let t0 = performance.now(); eye.n < 2 && clip === mine && performance.now() - t0 < 1900;) await nap(30);
     tv.pause(); await once('pause', 300);
-    const rest = () => Math.max(a, head);
-    if (clip === mine) { head = first > 0 && first < 1 ? first + 0.001 : 0; tv.currentTime = rest(); await once('seeked', 1500); }
-    // And it is checked that it really stands still; if not, it is stopped again.
-    for (let i = 0; i < 4 && clip === mine && await runs(); i++) { restops++; tv.pause(); tv.currentTime = rest(); await once('seeked', 800); }
+    if (clip === mine) head = eye.first > 0 && eye.first < 1 ? eye.first + 0.001 : 0;
+    // Back to the start handle, and a look whether the right picture stands there: one that was still on its way
+    // can arrive late and stay on screen. If it is the wrong one, or if pictures keep coming, the same again.
+    for (let i = 0; i < 4 && clip === mine; i++) {
+      const spot = Math.max(a, head);
+      tv.pause(); tv.currentTime = spot + i * 0.001;       // a hair further each time, or the iPhone takes it as "already there"
+      await once('seeked', 1200);
+      const n = eye.n; await nap(220);
+      if (eye.n - n < 2 && (eye.at < 0 || Math.abs(eye.at - spot) < 0.03)) break;
+      restops++;
+    }
     if (clip === mine) tv.muted = false;
     priming = false;
   });
