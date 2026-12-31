@@ -165,9 +165,10 @@ window.SelfTestWeb = async function (SITE) {
         if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((now, m) => { firstAt = m.mediaTime; });
         document.body.appendChild(v); v.src = got.src;
         await new Promise(r => { v.onloadeddata = r; v.onerror = r; setTimeout(r, 6000); });
-        tracks = v.audioTracks ? String(v.audioTracks.length) : '?';
         try { await v.play(); } catch (e) {}
         await until(async () => firstAt >= 0, 3000);
+        await until(async () => !v.audioTracks || v.audioTracks.length > 0, 4000);      // on a slow machine the list of sound tracks fills a moment later
+        tracks = v.audioTracks ? String(v.audioTracks.length) : '?';
         v.pause(); v.removeAttribute('src'); v.load(); v.remove();
       }
       // A video Hiyaa converted itself (TS pieces) has to begin with a picture. MP4 pieces are joined as the website made them.

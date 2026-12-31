@@ -221,10 +221,11 @@
     if (clip === mine) head = eye.first > 0 && eye.first < 1 ? eye.first + 0.001 : 0;
     // Back to the start handle, and a look whether the right picture stands there: one that was still on its way
     // can arrive late and stay on screen. If it is the wrong one, or if pictures keep coming, the same again.
-    for (let i = 0; i < 4 && clip === mine; i++) {
+    for (let i = 0; i < 3 && clip === mine; i++) {
       const spot = Math.max(a, head);
-      tv.pause(); tv.currentTime = spot + i * 0.001;       // a hair further each time, or the iPhone takes it as "already there"
-      await once('seeked', 1200);
+      tv.pause();
+      if (i) { tv.currentTime = Math.min(spot + 0.5, dur); await once('seeked', 1200); }   // to a clearly different picture first: then the way back surely brings a new one
+      tv.currentTime = spot; await once('seeked', 1200);
       const n = eye.n; await nap(220);
       if (eye.n - n < 2 && (eye.at < 0 || Math.abs(eye.at - spot) < 0.03)) break;
       restops++;
