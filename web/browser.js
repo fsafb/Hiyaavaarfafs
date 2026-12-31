@@ -254,6 +254,7 @@
   const picture = src => within(new Promise(r => { const i = new Image(); i.alt = ''; i.onerror = () => r(null); i.src = src; (i.decode ? i.decode() : Promise.reject()).then(() => r(i), () => { if (i.complete && i.naturalWidth) r(i); else i.onload = () => r(i); }); }), 700).then(i => i || null);
   let flying = false;
   // box: the page's place on the screen. card: the picture's place in the little window. open: page -> window.
+  // Gives the flying picture and its two movements; "run" sets them going.
   function morph(img, box, card, open) {
     const g = document.createElement('div'), c = document.createElement('div');
     const k = card.width / box.width, cut = Math.min(box.height, card.height / k), round = 24 / k;
@@ -261,8 +262,16 @@
     c.style.height = box.height + 'px'; img.style.height = box.height + 'px'; c.appendChild(img); g.appendChild(c); document.body.appendChild(g);
     const big = { transform: 'translate(0px,0px) scale(1)' }, little = { transform: 'translate(' + (card.left - box.left) + 'px,' + (card.top - box.top) + 'px) scale(' + k + ')' };
     const whole = { height: box.height + 'px', borderRadius: '0px 0px 0px 0px' }, part = { height: cut + 'px', borderRadius: '0px 0px ' + round + 'px ' + round + 'px' };
-    c.animate(open ? [whole, part] : [part, whole], fly());
-    return g.animate(open ? [big, little] : [little, big], fly()).finished.catch(() => {}).then(() => g);
+    return { g, moves: [g.animate(open ? [big, little] : [little, big], fly()), c.animate(open ? [whole, part] : [part, whole], fly())] };
+  }
+  // Everything that moves is first drawn once in its starting state and only then set in motion. That first drawing is the
+  // costly one (the whole overview, the big picture). If the clock already ran during it, the start of the movement was
+  // skipped and the picture seemed to jump into place.
+  async function run(moves) {
+    moves.forEach(a => a.pause());
+    await within(frames(2), 400);
+    moves.forEach(a => a.play());
+    await moves[0].finished.catch(() => {});
   }
   // The bar over the overview, fading out or in. A strip in the page's colour goes with it and covers the part of the
   // Tabs/Private switch that sticks out above the bar, so the switch is never seen cut in half.
@@ -270,9 +279,8 @@
     const bar = $('bbar'), lid = document.createElement('div'), top = bar.getBoundingClientRect().top, sw = $('tabsPage').querySelector('.tkind').getBoundingClientRect();
     lid.className = 'lid'; Object.assign(lid.style, { top: Math.min(sw.top, top) + 'px', height: Math.max(0, top - sw.top) + 'px' });
     document.body.appendChild(lid); bar.classList.add('lift');
-    const how = { duration: 240 * slow, easing: 'ease', fill: 'forwards' }, a = bar.animate([{ opacity: from }, { opacity: to }], how);
-    lid.animate([{ opacity: from }, { opacity: to }], how);
-    return () => { a.cancel(); bar.classList.remove('lift'); lid.remove(); };
+    const how = { duration: 240 * slow, easing: 'ease', fill: 'forwards' }, moves = [bar, lid].map(el => el.animate([{ opacity: from }, { opacity: to }], how));
+    return { moves, drop: () => { moves[0].cancel(); bar.classList.remove('lift'); lid.remove(); } };
   }
   async function openTabs() {
     if (flying) return; flying = true;
@@ -287,12 +295,13 @@
       if (!card) { page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease' }); return; }
       card.scrollIntoView({ block: 'center' });
       const shot = card.querySelector('.shot'); shot.style.visibility = 'hidden';
-      [...page.children].forEach(el => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 * slow, easing: 'ease' }));     // everything of the overview fades in
-      const drop = lift(1, 0), g = await morph(img, from, shot.getBoundingClientRect(), true);
+      const kids = [...page.children].map(el => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 * slow, easing: 'ease' }));     // everything of the overview fades in
+      const bar = lift(1, 0), fl = morph(img, from, shot.getBoundingClientRect(), true);
+      await run([...fl.moves, ...bar.moves, ...kids]);
       shot.style.visibility = '';
       const own = shot.querySelector('img');                               // the window's own picture stands, fully there, before the flying one goes
       if (own) { own.style.transition = 'none'; own.classList.add('in'); if (own.decode) await within(own.decode().catch(() => {}), 300); }
-      await frames(2); g.remove(); drop();
+      await within(frames(2), 400); fl.g.remove(); bar.drop();
     } finally { flying = false; }
   }
   async function leaveTabs(id) {
@@ -303,10 +312,11 @@
       const [, img] = await Promise.all([Native.call('tabSelect', { id }), fly ? picture(t.thumb) : null]);
       if (!img) { UI.closePage('tabsPage'); return; }
       shot.style.visibility = 'hidden';
-      const drop = lift(0, 1), g = await morph(img, pageRect(t.home), shot.getBoundingClientRect(), false);
-      UI.closePage('tabsPage', true); drop();                              // the real page is underneath by now
-      await g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease', fill: 'forwards' }).finished.catch(() => {});
-      g.remove();
+      const bar = lift(0, 1), fl = morph(img, pageRect(t.home), shot.getBoundingClientRect(), false);
+      await run([...fl.moves, ...bar.moves]);
+      UI.closePage('tabsPage', true); bar.drop();                          // the real page is underneath by now
+      await fl.g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease', fill: 'forwards' }).finished.catch(() => {});
+      fl.g.remove();
     } finally { flying = false; }
   }
   function drawTabs() {
@@ -319,7 +329,7 @@
       const t = shown[i];
       el.querySelector('i').textContent = t.home ? 'H' : letter(t.host || t.url); el.querySelector('.tt span').textContent = t.home ? 'Start page' : (t.title || t.host || t.url);
       const shot = el.querySelector('.shot'), blank = () => { shot.innerHTML = I(t.home ? 'home' : 'globe'); };
-      if (t.thumb) { const im = new Image(); im.alt = ''; im.onerror = blank; im.onload = () => im.classList.add('in'); im.src = t.thumb; shot.appendChild(im); } else blank();
+      if (t.thumb) { const im = new Image(); im.alt = ''; im.decoding = 'async'; im.onerror = blank; im.onload = () => im.classList.add('in'); im.src = t.thumb; shot.appendChild(im); } else blank();
       el.onclick = async e => {
         if (e.target.closest('.tx')) { tabList = await Native.call('tabClose', { id: t.id }) || []; drawTabs(); return; }
         leaveTabs(t.id);
