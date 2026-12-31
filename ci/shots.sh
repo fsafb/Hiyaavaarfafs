@@ -62,14 +62,15 @@ shot folders 60 -uitest                         # from here on the screens reall
 shot trash 60 -uitest
 shot deleted 60 -uitest
 shot b-start 60 -uitest                         # the browser: start page first, then a real page from the test website
+shot b-engine 60 -uitest
 for s in b-web b-small b-menu b-search; do
   shot "$s" 60 -uitest -site "${SITE}page.html"
 done
 shot selftest-web 480 -uitest -site "$SITE"     # compiling the big blocking lists for the first time takes a while
-for s in b-tabs b-settings b-history; do
+for s in b-tabs b-settings b-history b-histmenu; do
   shot "$s" 60 -uitest -site "${SITE}tapped.html"
 done
-for s in p-offer p-pay p-fail p-done p-active p-lock p-ended p-trim p-speed; do     # the pretend Premium
+for s in p-offer p-pay p-paid p-fail p-done p-active p-lock p-ended p-trim p-speed; do     # the pretend Premium
   shot "$s" 60 -uitest
 done
 

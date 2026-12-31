@@ -77,10 +77,13 @@
     $('volBtn').innerHTML = I(video.muted || b === 0 ? 'mute' : 'spk'); $('muteBtn').innerHTML = I(video.muted ? 'mute' : 'spk');
   }
   function applyMix() {
-    try { if (navigator.audioSession) navigator.audioSession.type = mixOn ? 'ambient' : 'auto'; } catch (e) {}
+    // 'playback' is said outright: the sound runs through the boost, and left to itself the iPhone treats that like a game sound
+    // and keeps it silent while the ring switch is off. Mixing with other apps ('ambient') does follow that switch; iOS offers nothing else there.
+    try { if (navigator.audioSession) navigator.audioSession.type = mixOn ? 'ambient' : 'playback'; } catch (e) {}
     $('mixSw').classList.toggle('on', mixOn);
   }
   video.addEventListener('volumechange', applyBoost);
+  video.addEventListener('play', () => { if (!isOpen) video.pause(); });       // nothing may play (or be heard) once the player was left
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); });   // sound back after leaving the app
 
   // ---------- queue ----------
@@ -332,11 +335,12 @@
     setupAudio(); applyMix(); layout();
     playItem(index || 0);
     show(false);                               // a video opens with nothing on top
+    if (video.muted) ptoast('Sound is off. Tap the screen, then the speaker.');
     requestAnimationFrame(tick);
   }
   function close() {
-    isOpen = false; clearTimeout(hideTimer);
-    video.pause();
+    isOpen = false; clearTimeout(hideTimer); clearTimeout(holdTimer); clearTimeout(tapTimer); down = null; holding = false;
+    video.pause(); if (gain) gain.gain.value = 0;          // silent right away, also for sound that was already on its way
     Native.call('bars', { hidden: false });
     UI.closeSheets(); UI.showView('videos', () => { video.removeAttribute('src'); video.load(); });   // the last picture stays while it slides away
   }

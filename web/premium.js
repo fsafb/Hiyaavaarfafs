@@ -75,9 +75,11 @@
       $('premYay').onclick = close;
     }
   }
-  function confetti() {
-    const colors = ['#f4a6c6', '#ffd36b', '#fff1d6'];
-    $('premConf').innerHTML = Array.from({ length: 26 }, (_, i) => '<i style="left:' + (4 + Math.random() * 92).toFixed(1) + '%;background:' + colors[i % 3] + ';--y:' + Math.round(90 + Math.random() * 380) + 'px;--r:' + Math.round(Math.random() * 300 - 150) + 'deg;animation-delay:' + (Math.random() * 0.35).toFixed(2) + 's"></i>').join('');
+  let confTimer = null;
+  function confetti() {                                  // falls from the top through the whole screen, then it is gone
+    const colors = ['#f4a6c6', '#ffd36b', '#fff1d6'], rnd = (a, b) => a + Math.random() * (b - a);
+    $('premConf').innerHTML = Array.from({ length: 34 }, (_, i) => '<i style="left:' + rnd(3, 95).toFixed(1) + '%;background:' + colors[i % 3] + ';--x:' + Math.round(rnd(-60, 60)) + 'px;--r:' + Math.round(rnd(-540, 540)) + 'deg;--t:' + rnd(2.2, 3.6).toFixed(2) + 's;animation-delay:' + rnd(0, 0.7).toFixed(2) + 's"></i>').join('');
+    clearTimeout(confTimer); confTimer = setTimeout(() => { $('premConf').innerHTML = ''; }, 4600);
   }
   function open() {
     if (window.Player && Player.isOpen()) Player.pause();
@@ -101,16 +103,19 @@
   }
   function paySheet(state, why) {
     const d = digits(), P = PLANS[plan];
-    $('payCards').innerHTML = CARDS.map(c => '<button class="pcard' + (c[0] === card ? ' on' : state === 'confirming' ? ' off' : '') + '" data-c="' + c[0] + '"><span class="ck">' + I('check', 's') + '</span><span class="cart ' + c[0] + '"></span><span class="g">' + c[1] + '<small>•••• ' + d[c[0]] + '</small></span></button>').join('');
+    $('payCards').innerHTML = CARDS.map(c => '<button class="pcard' + (c[0] === card ? ' on' : state === 'confirming' || state === 'processing' || state === 'paid' ? ' off' : '') + '" data-c="' + c[0] + '"><span class="ck">' + I('check', 's') + '</span><span class="cart ' + c[0] + '"></span><span class="g">' + c[1] + '<small>•••• ' + d[c[0]] + '</small></span></button>').join('');
     $('payCards').querySelectorAll('.pcard').forEach(b => { b.onclick = () => { if (busy) return; card = b.dataset.c; paySheet('ready'); }; });
     $('payWhat').textContent = P.length + ' of Premium'; $('payPrice').textContent = P.price;
     const slot = $('paySlot'), buy = $('payBuy');
     const REASONS = { cancelled: 'Cancelled. Nothing was paid.', locked: 'Face ID is locked. Unlock the iPhone with its passcode once, then try again.', none: 'Face ID isn\'t available for Hiyaa. Check Face ID in the iPhone\'s Settings.' };
     slot.className = 'slot' + (state === 'failed' ? ' bad' : '');
-    slot.innerHTML = I(state === 'failed' ? 'x' : 'lock', 's') + '<span></span>';
-    slot.querySelector('span').textContent = state === 'failed' ? REASONS[why] || 'Face ID didn\'t recognise you. Nothing was paid.' : state === 'confirming' ? 'Keep looking at your iPhone' : 'You\'ll confirm with Face ID';
-    buy.className = 'big row' + (state === 'confirming' ? ' wait' : '');
-    buy.innerHTML = state === 'confirming' ? '<span class="spin"></span>Confirming…' : (state === 'failed' ? 'Try again' : 'Buy') + ' · ' + P.price;
+    slot.innerHTML = I(state === 'failed' ? 'x' : state === 'paid' ? 'check' : 'lock', 's') + '<span></span>';
+    const name = (CARDS.find(c => c[0] === card) || CARDS[0])[1], waiting = state === 'confirming' || state === 'processing';
+    slot.querySelector('span').textContent = state === 'failed' ? REASONS[why] || 'Face ID didn\'t recognise you. Nothing was paid.' : state === 'confirming' ? 'Keep looking at your iPhone'
+      : state === 'processing' ? 'Paying with ' + name : state === 'paid' ? 'Paid with ' + name : 'You\'ll confirm with Face ID';
+    buy.className = 'big row' + (waiting ? ' wait' : state === 'paid' ? ' paid' : '');
+    buy.innerHTML = state === 'confirming' ? '<span class="spin"></span>Confirming…' : state === 'processing' ? '<span class="spin"></span>Processing…' : state === 'paid' ? I('check') + 'Done'
+      : (state === 'failed' ? 'Try again' : 'Buy') + ' · ' + P.price;
   }
   async function buy() {
     if (busy) return; busy = true;
@@ -118,9 +123,14 @@
     await wait(650);
     const r = await Native.call('faceID', { reason: 'Confirm your pretend Premium purchase' });
     if (r && r.ok) {
+      UI.hold(true);                                       // from here on the sheet stays until the payment is through
+      UI.openSheet('paySheet'); paySheet('processing');    // (it comes back up if it was dragged away during the scan)
+      await wait(1700 + Math.random() * 500);              // it takes its time, like a real one
       Store.set('premium', { until: now() + PLANS[plan].ms, plan, card, bought: now() });
-      Native.call('paySuccess');                           // the sound (also on silent) and the happy buzz
-      busy = false;
+      paySheet('paid');
+      Native.call('paySuccess');                           // now the sound (also on silent) and the happy buzz
+      await wait(1250);
+      UI.hold(false); busy = false;
       UI.closeSheets(); mode = 'done'; draw(); confetti(); UI.openPage('premiumPage');
       changed(); check();
     } else {

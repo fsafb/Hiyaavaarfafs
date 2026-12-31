@@ -35,8 +35,16 @@ window.SelfTestWeb = async function (SITE) {
 
     // ---- pop-ups, tabs, history ----
     const before = (await Native.call('tabs')).length;
-    await probe("window.open('tapped.html'); 1"); await wait(1200);
-    ok('a pop-up is stopped and you are told', (await Native.call('tabs')).length === before && notes.some(n => /pop-up/.test(n)), J(notes));
+    await probe("window.open('http://popup-ad.test/offer'); 1"); await wait(1200);
+    ok('a window that goes to an advertising network is stopped and you are told', (await Native.call('tabs')).length === before && notes.some(n => /pop-up/.test(n)), J(notes));
+    // a window a page opens after a tap (a sign-in works like this): it becomes a tab, talks to its page, closes itself
+    await Native.call('go', { text: SITE + 'opener.html' }); s = await loaded('Opener'); const openerId = s ? s.id : '';
+    await probe("openWindow(); 1");
+    const win = await until(async () => { const x = await Native.call('tabs'); return x.length === before + 1 ? x : null; }, 6000);
+    ok('a window a page opens after a tap becomes a tab', !!win, win ? win.map(t => t.title || t.url).join(' | ') : (await Native.call('tabs')).length + ' tabs, notes ' + J(notes));
+    const told = await until(async () => { const x = await state(); return x.id === openerId && /^got: /.test(x.title) && (await Native.call('tabs')).length === before ? x : null; }, 12000);
+    ok('the window can talk to its page, and when it closes itself you are back on that page', !!told, told ? told.title : J(await state()) + ', ' + (await Native.call('tabs')).length + ' tabs');
+    ok('such a window leaves nothing in the history', !(await Native.call('history', { q: 'window.html' })).length);
     await Native.call('tabOpen', { url: SITE + 'tapped.html' }); s = await loaded('Tapped');
     let tabs = await Native.call('tabs');
     ok('a second tab opens', !!s && tabs.length === before + 1 && tabs.filter(t => t.active).length === 1, tabs.map(t => t.title).join(' | '));
@@ -84,6 +92,36 @@ window.SelfTestWeb = async function (SITE) {
     tid = await fresh('tapped.html', 'Tapped'); const mixed = await probe("navigator.audioSession ? navigator.audioSession.type : 'none'"); await Native.call('tabClose', { id: tid });
     Store.set('webmix', 'off'); await wait(300);
     ok('"Keep music playing on websites" sets the sound of a website to mix with other apps', usual !== 'ambient' && mixed === 'ambient', 'usual: ' + usual + ', with the switch: ' + mixed);
+
+    // ---- the page fits the bar, pages out of sight are quiet, icons, history, tabs in the background ----
+    await Native.call('go', { text: SITE + 'page.html' }); await loaded('Hiyaa test page'); await wait(800);
+    const room = Math.round(Browser._test.pageRect(false).height), tallBar = await probe('innerHeight');
+    Browser._test.setSmall(true); await wait(1000); const smallBar = await probe('innerHeight');
+    Browser._test.setSmall(false); await wait(1000); const tallAgain = await probe('innerHeight');
+    ok('the website ends exactly where the bar begins, with the full bar and with the small one', tallBar === room && smallBar === room + 84 && tallAgain === room,
+      'room above the full bar ' + room + ', page height ' + tallBar + ' / with the small bar ' + smallBar + ' / full again ' + tallAgain);
+    const runs = "(function(){var v=document.querySelector('video');return !v.paused&&v.currentTime>0})()", start = "var v=document.querySelector('video');v.muted=true;v.play();1";
+    await probe(start); const played = await until(async () => await probe(runs) === true, 8000);
+    await Native.call('nav', { a: 'home' }); await wait(900); const afterHome = await probe("document.querySelector('video').paused");
+    const pull = document.getElementById('sScroll');
+    ok('the start page can be pulled even when it is not full', pull.scrollHeight > pull.clientHeight, pull.scrollHeight + ' > ' + pull.clientHeight);
+    const homeTab = (await Native.call('tabs')).find(t => t.active);
+    ok('the start page gets a picture for the tab overview', !!homeTab && homeTab.home === true && /^file:.*tab-/.test(homeTab.thumb), homeTab ? homeTab.thumb : 'no tab');
+    await Native.call('nav', { a: 'page' }); await wait(700);
+    await probe(start); const playedAgain = await until(async () => await probe(runs) === true, 8000);
+    UI.openPage('videos'); await wait(900); const afterList = await probe("document.querySelector('video').paused"); UI.closePage('videos'); await wait(600);
+    if (played && playedAgain) ok('a video on a website stops when you go to the start page or to your videos', afterHome === true && afterList === true, 'paused after start page: ' + afterHome + ', after videos list: ' + afterList);
+    else out.push('NOTE whether a website video stops when you leave it could not be checked: the test video did not start here (' + played + ', ' + playedAgain + ')');
+    const icon = await until(async () => (await Native.call('icon', { host: 'localhost' })).has, 10000);
+    const drawn = icon ? await new Promise(r => { const i = new Image(); i.onload = () => r(i.naturalWidth); i.onerror = () => r(0); i.src = (window.__icons || '') + 'localhost.png'; setTimeout(() => r(-1), 4000); }) : -2;
+    ok('the icon of a visited website is fetched and the history list can show it', !!icon && drawn === 96, 'fetched ' + !!icon + ', picture width ' + drawn + ', folder ' + window.__icons);
+    out.push('NOTE icons of the search engines, fetched from the internet: ' + (await Promise.all(['google.com', 'duckduckgo.com', 'yandex.com'].map(async h => h + ' ' + ((await Native.call('icon', { host: h })).has ? 'yes' : 'no')))).join(', '));
+    const h1 = await Native.call('history', {}); await Native.call('historyDelete', { url: h1[0].url, time: h1[0].time }); const h2 = await Native.call('history', {});
+    ok('one entry of the history can be deleted', h2.length === h1.length - 1 && !h2.some(h => h.url === h1[0].url && h.time === h1[0].time), h1.length + ' -> ' + h2.length);
+    const here = (await state()).id, n0 = (await Native.call('tabs')).length, bg = await Native.call('tabOpen', { url: SITE + 'tapped.html', background: true });
+    const behind = await until(async () => { const x = (await Native.call('tabs')).find(t => t.id === bg.id); return x && x.title === 'Tapped' ? x : null; }, 10000);
+    ok('"Open in background tab" loads the page behind the current one', !!behind && (await state()).id === here && (await Native.call('tabs')).length === n0 + 1, behind ? 'loaded: ' + behind.title : 'not loaded');
+    await Native.call('tabClose', { id: bg.id });
 
     // ---- finding videos that come in pieces ----
     await Native.call('go', { text: SITE + 'stream.html' }); await loaded('Stream page');

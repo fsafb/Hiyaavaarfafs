@@ -14,6 +14,9 @@ final class Tab {
     var videos: [[String: Any]] = []    // videos found on the page
     var desktop = false
     var failed: String?                 // why the page did not load
+    weak var opener: Tab?               // the tab whose page opened this one as a window (a sign-in, for example)
+    var vetted = true                   // false while a window that opened empty has not yet shown where it goes
+    var held = false                    // opened in the background: nothing plays until it is looked at
     var watch: [NSKeyValueObservation] = []
 
     init(id: String = UUID().uuidString.lowercased(), url: URL?, title: String = "", isPrivate: Bool = false) {
@@ -42,6 +45,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     private var privateStore: WKWebsiteDataStore?
     private var top: CGFloat = 0, bottom: CGFloat = 0, bar: CGFloat = 0
     private var scrolledDown = false, lastY: CGFloat = 0
+    private var barMoved = Date.distantPast               // when the bar last changed its size (the page is resized with it)
     private var announcing = false
     private let tabsFile: URL, historyFile: URL
     private let disk = DispatchQueue(label: "hiyaa.browser.disk")
@@ -74,6 +78,11 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             self?.rest(keep: 0)
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {      // the icons of the three search engines, for the button in the address pill
+            for site in ["google.com", "duckduckgo.com", "yandex.com"] {
+                if let page = URL(string: "https://" + site + "/") { Icons.shared.fetch(host: site, from: Icons.usual(page)) }
+            }
+        }
     }
 
     // MARK: settings (the pages keep them in AppState)
@@ -100,13 +109,16 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         let ok: [String: Any] = ["ok": true]
         switch cmd {
         case "chrome":                                       // how much room the shell's bars take, and whether the website can be touched
+            let before = bar
             top = CGFloat(args["top"] as? Double ?? 0)
             bottom = CGFloat(args["mini"] as? Double ?? 0)
             bar = CGFloat(args["bar"] as? Double ?? 0)
             let solids = (args["solid"] as? [[String: Double]] ?? []).map { CGRect(x: $0["x"] ?? 0, y: $0["y"] ?? 0, width: $0["w"] ?? 0, height: $0["h"] ?? 0) }
             host.setHole(args["pass"] as? Bool == true ? CGRect(x: 0, y: top, width: container.bounds.width, height: max(0, container.bounds.height - top - bar)) : nil,
                          solids: solids)
-            layout()
+            if bar != before { barMoved = Date() }
+            layout(animated: bar != before && before > 0)
+            if args["quiet"] as? Bool == true { active?.webView?.pauseAllMediaPlayback(completionHandler: nil) }   // the videos list or the player is up
             reply(ok)
         case "tabState":
             reply(active.map(stateOf) ?? [:])
@@ -119,7 +131,21 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         case "tabs":
             snapshot(active) { [weak self] in reply(self?.tabList() ?? []) }
         case "tabOpen":
-            let t = open(resolve(args["url"] as? String ?? ""), isPrivate: args["private"] as? Bool == true)
+            let url = resolve(args["url"] as? String ?? "")
+            if args["background"] as? Bool == true, let url = url {      // loads behind the current tab and stays silent until it is looked at
+                let t = Tab(url: url)
+                t.atHome = false
+                t.held = true
+                if let i = tabs.firstIndex(where: { $0 === active }) { tabs.insert(t, at: i + 1) } else { tabs.append(t) }
+                let wv = wake(t)
+                wv.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+                wv.load(URLRequest(url: url))
+                save()
+                announce()
+                reply(["id": t.id])
+                break
+            }
+            let t = open(url, isPrivate: args["private"] as? Bool == true)
             reply(["id": t.id])
         case "tabSelect":
             if let t = tabs.first(where: { $0.id == args["id"] as? String }) { select(t) }
@@ -151,6 +177,20 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
             let q = (args["q"] as? String ?? "").lowercased()
             let hits = q.isEmpty ? history : history.filter { (($0["title"] as? String ?? "") + " " + ($0["url"] as? String ?? "")).lowercased().contains(q) }
             reply(Array(hits.prefix(args["limit"] as? Int ?? 300)))
+        case "historyDelete":                                // one entry, told apart by its address and its time
+            let url = args["url"] as? String ?? "", time = args["time"] as? Double ?? 0
+            history.removeAll { $0["url"] as? String == url && abs(($0["time"] as? Double ?? 0) - time) < 0.001 }
+            saveHistory()
+            reply(ok)
+        case "shareLink":
+            if let url = URL(string: args["url"] as? String ?? ""), ["http", "https"].contains((url.scheme ?? "").lowercased()) {
+                let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                sheet.popoverPresentationController?.sourceView = host.view
+                host.present(sheet, animated: true)
+            }
+            reply(ok)
+        case "icon":                                         // for the automatic tests: is the icon of this site there?
+            reply(["has": Icons.shared.has(args["host"] as? String ?? "")])
         case "historyClear":
             history = []
             closed = []
@@ -184,7 +224,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     private func ensureTab() {
         if !tabs.contains(where: { !$0.isPrivate }) { tabs.append(Tab(url: nil)) }
         if active == nil || !tabs.contains(where: { $0 === active }) { active = tabs.first { !$0.isPrivate } ?? tabs.first }
-        if let t = active { show(t) }
+        if let t = active { select(t) }                      // also wakes it if it was asleep
     }
 
     @discardableResult
@@ -209,7 +249,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     }
 
     private func close(_ t: Tab, quiet: Bool = false) {
-        if !t.isPrivate, let url = t.url {
+        if !t.isPrivate, t.opener == nil, let url = t.url {
             closed.insert(["url": url.absoluteString, "title": t.title], at: 0)
             closed = Array(closed.prefix(15))
         }
@@ -222,8 +262,12 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         if quiet { return }
         if active === t {
             let same = tabs.filter { $0.isPrivate == t.isPrivate }
-            active = same.isEmpty ? nil : tabs[min(i, tabs.count - 1)]
-            if let next = active, next.isPrivate != t.isPrivate { active = same.first }
+            if let back = t.opener, tabs.contains(where: { $0 === back }) {
+                active = back                                // a window that closes leads back to the page that opened it
+            } else {
+                active = same.isEmpty ? nil : tabs[min(i, tabs.count - 1)]
+                if let next = active, next.isPrivate != t.isPrivate { active = same.first }
+            }
         }
         ensureTab()
         save()
@@ -237,11 +281,14 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         t.title = entry["title"] ?? ""
     }
 
-    /// Makes the tab's web view (again) if it was asleep.
-    private func wake(_ t: Tab) -> WKWebView {
+    /// Makes the tab's web view (again) if it was asleep. "given": the settings iOS hands over for a window that a page opens;
+    /// only a web view made from exactly those can talk to the page that opened it.
+    private func wake(_ t: Tab, given: WKWebViewConfiguration? = nil) -> WKWebView {
         if let wv = t.webView { return wv }
-        let config = WKWebViewConfiguration()
-        if t.isPrivate {
+        let config = given ?? WKWebViewConfiguration()
+        if given != nil {
+            config.userContentController = WKUserContentController()     // its own scripts and blocking, not shared with the page that opened it
+        } else if t.isPrivate {
             if privateStore == nil { privateStore = .nonPersistent() }
             config.websiteDataStore = privateStore!
         }
@@ -306,37 +353,54 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     }
 
     private func show(_ t: Tab) {
-        for other in tabs { other.webView?.isHidden = !(other === t && !t.atHome) }
-        if let wv = t.webView, !t.atHome { container.bringSubviewToFront(wv) }
+        for other in tabs {
+            let hide = !(other === t && !t.atHome)
+            if hide, let wv = other.webView, !wv.isHidden { wv.pauseAllMediaPlayback(completionHandler: nil) }   // a page that goes out of sight goes quiet
+            other.webView?.isHidden = hide
+        }
+        if let wv = t.webView, !t.atHome {
+            container.bringSubviewToFront(wv)
+            if t.held { t.held = false; wv.setAllMediaPlaybackSuspended(false, completionHandler: nil) }
+        }
         scrolledDown = false
         layout()
         announce()
     }
 
     private func pageFrame() -> CGRect {
-        CGRect(x: 0, y: top, width: container.bounds.width, height: max(0, container.bounds.height - top - bottom))
+        CGRect(x: 0, y: top, width: container.bounds.width, height: max(0, container.bounds.height - top - (bar > 0 ? bar : bottom)))
     }
 
-    /// The website sits between the status bar and the small form of the bottom bar; the full bar lies over its lower edge.
-    func layout() {
+    /// The website fits exactly between the status bar and the bottom bar, in both sizes of the bar: nothing of it lies under the bar.
+    /// When the bar changes its size, the page follows at the same pace.
+    func layout(animated: Bool = false) {
         guard let wv = active?.webView else { return }
-        wv.frame = pageFrame()
-        let extra = max(0, bar - bottom)
-        wv.scrollView.contentInset.bottom = extra
-        wv.scrollView.verticalScrollIndicatorInsets.bottom = extra
+        let frame = pageFrame()
+        if wv.frame == frame { return }
+        if animated, !wv.isHidden, wv.frame.width == frame.width {
+            UIView.animate(withDuration: 0.34, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) { wv.frame = frame }
+        } else {
+            wv.frame = frame
+        }
     }
 
     private func shotFile(_ t: Tab) -> URL {
         VideoStore.shared.thumbsDir.appendingPathComponent("tab-" + t.id + ".jpg")
     }
 
+    /// A picture of what the tab shows right now, in full sharpness: the tab overview starts from it at full size.
     private func snapshot(_ t: Tab?, done: @escaping () -> Void) {
-        guard let t = t, let wv = t.webView, !t.atHome, !wv.isHidden else { done(); return }
-        let options = WKSnapshotConfiguration()
-        options.snapshotWidth = 360
+        guard let t = t else { done(); return }
         let file = shotFile(t)
-        wv.takeSnapshot(with: options) { image, _ in
-            if let data = image?.jpegData(compressionQuality: 0.6) { try? data.write(to: file, options: .atomic) }
+        let keep: (UIImage?) -> Void = { image in
+            if let data = image?.jpegData(compressionQuality: 0.7) { try? data.write(to: file, options: .atomic) }
+            done()
+        }
+        if t.atHome {                                        // the start page is drawn by the app's own pages
+            host.snapshotShell(CGRect(x: 0, y: top, width: container.bounds.width, height: max(1, container.bounds.height - top - bar)), done: keep)
+        } else if let wv = t.webView, !wv.isHidden {
+            wv.takeSnapshot(with: nil) { image, _ in keep(image) }
+        } else {
             done()
         }
     }
@@ -344,9 +408,9 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     private func tabList() -> [[String: Any]] {
         tabs.map { t -> [String: Any] in
             let file = shotFile(t)
-            let has = !t.atHome && FileManager.default.fileExists(atPath: file.path)
+            let made = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date     // nil: no picture yet
             return ["id": t.id, "title": t.title, "host": t.host, "url": t.url?.absoluteString ?? "", "home": t.atHome, "private": t.isPrivate,
-                    "active": t === active, "thumb": has ? file.absoluteString + "?t=" + String(Int(t.lastUsed.timeIntervalSince1970)) : ""]
+                    "active": t === active, "thumb": made.map { file.absoluteString + "?t=" + String(Int($0.timeIntervalSince1970 * 10)) } ?? ""]
         }
     }
 
@@ -404,6 +468,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
 
     private func go(_ text: String) {
         guard let t = active, let url = resolve(text) else { return }
+        if t.atHome { try? FileManager.default.removeItem(at: shotFile(t)) }     // its picture showed the start page
         t.atHome = false
         t.failed = nil
         t.url = url
@@ -429,6 +494,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
             home(t)
         case "page":                                         // from the start page back to the website this tab was on
             guard let url = t.url else { return }
+            try? FileManager.default.removeItem(at: shotFile(t))
             t.atHome = false
             let fresh = t.webView == nil && t.saved == nil
             let wv = wake(t)
@@ -441,6 +507,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
 
     private func home(_ t: Tab) {
         t.webView?.stopLoading()
+        try? FileManager.default.removeItem(at: shotFile(t))             // its picture showed the website
         t.atHome = true
         show(t)
         save()
@@ -507,6 +574,15 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
             decisionHandler(.cancel, preferences)
             return
         }
+        if !t.vetted, navigationAction.targetFrame?.isMainFrame != false, scheme == "http" || scheme == "https" {
+            if blocker.isAdWindow(url.host ?? "") {          // a window that opened empty turns out to go to an advertising network
+                decisionHandler(.cancel, preferences)
+                host.send("note", ["text": "Blocked a pop-up"])
+                DispatchQueue.main.async { [weak self, weak t] in if let t = t { self?.close(t) } }
+                return
+            }
+            t.vetted = true
+        }
         if navigationAction.targetFrame?.isMainFrame == true {
             blocker.apply(to: webView.configuration.userContentController,
                           ads: setting("adblock", "on") == "on" && !adsOff((url.host ?? "").replacingOccurrences(of: "www.", with: "", options: .anchored)),
@@ -527,27 +603,52 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         decisionHandler(.allow)
     }
 
+    /// A page opens a window. After a tap this is how sign-ins ("Continue with Google"), share boxes and links that ask for a new tab work,
+    /// so it becomes a tab that can still talk to the page it came from. Addresses of known advertising networks stay blocked.
+    /// (A window a page tries to open by itself, without a tap, never gets here: iOS refuses those on its own.)
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard let url = navigationAction.request.url, let t = tab(for: webView) else { return nil }
-        if navigationAction.navigationType == .linkActivated || setting("popups", "on") == "off" {
-            open(url, isPrivate: t.isPrivate)                // a link that asks for a new window gets a new tab
-        } else {
+        guard let from = tab(for: webView) else { return nil }
+        let target = navigationAction.request.url.flatMap { ["http", "https"].contains(($0.scheme ?? "").lowercased()) ? $0 : nil }
+        let blocking = setting("popups", "on") == "on"
+        if blocking, let name = target?.host, blocker.isAdWindow(name) {
             host.send("note", ["text": "Blocked a pop-up"])
+            return nil
         }
-        return nil
+        let t = Tab(url: target, isPrivate: from.isPrivate)
+        t.atHome = false
+        t.opener = from
+        t.vetted = target != nil || !blocking
+        if let i = tabs.firstIndex(where: { $0 === from }) { tabs.insert(t, at: i + 1) } else { tabs.append(t) }
+        let wv = wake(t, given: configuration)
+        // shown a moment later: the page that opened it may still be handing it its address
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak t] in
+            guard let self = self, let t = t, self.tabs.contains(where: { $0 === t }) else { return }
+            self.select(t)
+        }
+        return wv
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {             // the window closed itself: a sign-in that is through
+        if let t = tab(for: webView) { close(t) }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard let t = tab(for: webView) else { return }
         t.videos = []
         t.failed = nil
+        if t === active, scrolledDown {                      // a new page starts with the full bar
+            scrolledDown = false
+            host.send("scroll", ["down": false])
+        }
         announce()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let t = tab(for: webView), let url = webView.url, url.scheme == "http" || url.scheme == "https" else { return }
-        if !t.isPrivate && history.first?["url"] as? String != url.absoluteString {
+        if webView.isHidden { webView.pauseAllMediaPlayback(completionHandler: nil) }
+        if !t.isPrivate { Icons.shared.learn(from: webView, host: t.host) }
+        if !t.isPrivate && t.opener == nil && history.first?["url"] as? String != url.absoluteString {     // a sign-in window is no place to go back to
             history.insert(["url": url.absoluteString, "title": webView.title ?? "", "time": Date().timeIntervalSince1970], at: 0)
             if history.count > 1500 { history.removeLast(history.count - 1500) }
             saveHistory()
@@ -603,6 +704,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         guard let wv = active?.webView, scrollView === wv.scrollView else { return }
         let y = scrollView.contentOffset.y
         guard scrollView.isTracking || scrollView.isDecelerating else { lastY = y; return }
+        if Date().timeIntervalSince(barMoved) < 0.5 { lastY = y; return }        // the page is being resized with the bar right now; that is no scrolling
         if abs(y - lastY) < 14 { return }
         let down = y > lastY && y > 60
         lastY = y
@@ -693,6 +795,27 @@ final class Blocker {
                 }
             }
         }
+    }
+
+    /// Addresses of advertising networks (bundle files popups-*.txt, one per line), read when the first window asks.
+    private lazy var adWindows: Set<String> = {
+        var all = Set<String>()
+        for file in Bundle.main.urls(forResourcesWithExtension: "txt", subdirectory: nil) ?? [] where file.lastPathComponent.hasPrefix("popups-") {
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            for line in text.split(whereSeparator: { $0.isNewline }) { all.insert(String(line)) }
+        }
+        return all
+    }()
+
+    /// Does a window want to open a known advertising network? "ads.example.com" also counts when "example.com" is on the list.
+    func isAdWindow(_ host: String) -> Bool {
+        var name = Substring(host.lowercased())
+        while name.contains(".") {                           // never judged by the ending alone (".com")
+            if adWindows.contains(String(name)) { return true }
+            guard let dot = name.firstIndex(of: ".") else { break }
+            name = name[name.index(after: dot)...]
+        }
+        return false
     }
 
     func apply(to scripts: WKUserContentController, ads: Bool, cookies: Bool) {

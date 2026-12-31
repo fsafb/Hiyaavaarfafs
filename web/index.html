@@ -31,19 +31,21 @@
   </div>
 </main>
 <div id="web" hidden>
-  <div class="wtop" id="wtop"><i id="wprog"></i></div>
+  <div class="wtop" id="wtop"></div>
   <div class="werr" id="werr" hidden>
     <div id="werrBunny"></div><h2>This page didn't open</h2><p id="werrText"></p>
     <button class="btn acc tall" id="werrRetry">Try again</button>
   </div>
-  <button class="btn acc vfab" id="vidFab" hidden></button>
 </div>
 <nav class="bbar" id="bbar">
-  <button class="mini" id="bMini" aria-label="Show the bar"></button>
+  <button class="mini" id="bMini" aria-label="Show the bar"><span id="bMiniLead"></span><span id="bMiniText"></span><span class="get" id="bMiniGet" hidden></span></button>
   <div class="full">
     <div class="addr">
+      <button class="eng" id="engBtn" aria-label="Search engine"></button>
       <button class="apill" id="addr"><span class="lead" id="addrLead"></span><span class="g" id="addrText"></span></button>
+      <button class="i get" id="addrGet" aria-label="Save the video of this page" hidden></button>
       <button class="i" id="addrBtn" aria-label="Reload" hidden></button>
+      <i class="prog" id="wprog"></i>
     </div>
     <div class="brow">
       <button class="i" id="bBack" aria-label="Back"></button>
@@ -58,25 +60,19 @@
 <!-- ============ Search: typing an address happens at the top, where the keyboard can't cover it ============ -->
 <main id="searchPage" class="page fade">
   <div class="srow">
-    <div class="addr grow"><span class="lead" id="searchLead"></span><input id="searchInput" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search or type a link" aria-label="Search or address"><button class="i" id="searchClear" aria-label="Clear" hidden></button></div>
+    <div class="addr grow"><button class="eng" id="engBtn2" aria-label="Search engine"></button><input id="searchInput" type="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search or type a link" aria-label="Search or address"><button class="i" id="searchClear" aria-label="Clear" hidden></button></div>
     <button class="lnk" id="searchCancel">Cancel</button>
   </div>
   <div class="pad scroll"><div class="card" id="searchList" hidden></div></div>
 </main>
 
 <!-- ============ Tabs ============ -->
-<main id="tabsPage" class="page">
+<main id="tabsPage" class="page fade">
   <header class="hd"><h1 id="tabsTitle">Tabs</h1></header>
   <div class="pad"><div class="addr"><span class="lead" id="tabsLead"></span><input id="tabSearch" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search tabs" aria-label="Search tabs"></div></div>
   <div class="pad scroll" id="tabScroll"><div class="tabgrid" id="tabGrid"></div><p class="none" id="tabNone" hidden></p></div>
   <div class="tkind"><div class="seg" id="tabKind"><button data-v="n" class="on">Tabs</button><button data-v="p">Private</button></div></div>
   <div class="tfoot"><button class="lnk red" id="tabsCloseAll">Close all</button><button class="btn acc sq big" id="tabNew" aria-label="New tab"></button><button class="lnk" id="tabsDone">Done</button></div>
-</main>
-
-<!-- ============ History ============ -->
-<main id="historyPage" class="page">
-  <header class="hd"><div class="row ttl"><button class="btn sq" data-back="historyPage" aria-label="Back"></button><h1>History</h1></div><button class="btn sm red" id="histClear">Clear</button></header>
-  <div class="pad scroll"><div class="card" id="histList" hidden></div><p class="none" id="histNone">Nothing here yet. Pages you visit show up in this list.</p></div>
 </main>
 
 <!-- ============ Settings ============ -->
@@ -201,6 +197,7 @@
 </main>
 <div class="hud" id="hud" hidden><div><span class="spin"></span></div></div>
 
+<i id="stProbe"></i>
 <div class="dim" id="dim" hidden></div>
 <section class="msheet spring" id="paySheet" hidden>
   <div class="grab"></div>
@@ -256,6 +253,11 @@
   <button class="card adrow" id="adRow"><span class="lead" id="adLead"></span><span class="g"><b>Ad block</b><small id="adText"></small></span><span class="sw" id="adSw"></span></button>
   <div class="mgrid" id="menuGrid"></div>
   <div class="card" id="menuList"></div>
+</section>
+<section class="msheet tall" id="historySheet" hidden>
+  <div class="grab"></div>
+  <div class="shead"><h2>History</h2><button class="btn sm red" id="histClear">Clear</button></div>
+  <div class="sbody"><div class="card" id="histList" hidden></div><p class="none" id="histNone">Nothing here yet. Pages you visit show up in this list.</p></div>
 </section>
 <section class="msheet" id="itemSheet" hidden>
   <div class="grab"></div><h2 class="one" id="itemTitle"></h2>

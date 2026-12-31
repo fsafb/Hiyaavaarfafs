@@ -5,23 +5,30 @@
   const on = (key, d) => Store.get(key, d) === 'on';
   let tab = { home: true, url: '', host: '', title: '', loading: false, progress: 0, videos: [], count: 1, privateCount: 0, failed: '', adsOff: false, desktop: false, private: false, hasPage: false };
   let small = false, editing = false, kind = 'n', tabList = [];
+  const ENGINES = { google: ['Google', 'google.com'], duckduckgo: ['DuckDuckGo', 'duckduckgo.com'], yandex: ['Yandex', 'yandex.com'] };
+  // Website icons are fetched by the iPhone side and kept as small pictures, one per site (window.__icons is their folder).
+  const iconOf = host => window.__icons && /^[a-z0-9.-]+$/.test(host) ? window.__icons + host + '.png' : '';
 
   // ---------- fixed icons ----------
   $('gearBtn').innerHTML = I('gear'); $('crownBtn').innerHTML = I('crown'); $('contPlay').innerHTML = I('play'); $('hero').innerHTML = Bunny.winking();
   $('bBack').innerHTML = I('back'); $('bHome').innerHTML = I('home'); $('bMenu').innerHTML = I('menu'); $('bDown').innerHTML = I('down');
-  $('searchLead').innerHTML = I('search'); $('tabsLead').innerHTML = I('search'); $('searchClear').innerHTML = I('x', 's'); $('tabNew').innerHTML = I('plus');
+  $('addrGet').innerHTML = I('down'); $('bMiniGet').innerHTML = I('down'); $('tabsLead').innerHTML = I('search'); $('searchClear').innerHTML = I('x', 's'); $('tabNew').innerHTML = I('plus');
   $('werrBunny').innerHTML = Bunny.sleeping(); $('adLead').innerHTML = I('shield');
   document.querySelectorAll('[data-back]').forEach(b => { b.innerHTML = I('back'); b.onclick = () => UI.closePage(b.dataset.back); });
 
   // ---------- where the website shows ----------
   // The iPhone side needs to know how much room the bars take and whether the website may be touched right now.
-  const pages = ['videos', 'tabsPage', 'historyPage', 'settingsPage', 'searchPage', 'premiumPage', 'trimPage'];
+  const pages = ['videos', 'tabsPage', 'settingsPage', 'searchPage', 'premiumPage', 'trimPage'];
+  const isOn = id => $(id).classList.contains('on');
+  const safeBottom = () => parseFloat(getComputedStyle($('bbar')).paddingBottom) || 0;
+  // The website's place on the screen: under the clock, above the bar. The start page also lies under the clock.
+  const pageRect = home => { const top = home ? 0 : $('stProbe').offsetHeight; return { left: 0, top, width: innerWidth, height: innerHeight - top - (small ? 30 : 114) - safeBottom() }; };
   function chrome() {
-    const sb = parseFloat(getComputedStyle($('bbar')).paddingBottom) || 0, top = $('wtop').offsetHeight;
-    const covered = UI.sheetOpen() || pages.some(p => $(p) && $(p).classList.contains('on')) || $('player').classList.contains('on') || !$('intro').hidden;
-    const fab = $('vidFab'), solid = [];
-    if (!fab.hidden) { const r = fab.getBoundingClientRect(); solid.push({ x: r.left - 6, y: r.top - 6, w: r.width + 12, h: r.height + 12 }); }
-    Native.call('chrome', { top, mini: 30 + sb, bar: (small ? 30 : 114) + sb, pass: !tab.home && !tab.failed && !covered, solid });
+    const sb = safeBottom(), top = pageRect(tab.home).top;
+    const full = pages.some(isOn) || isOn('player'), covered = full || UI.sheetOpen() || UI.menuOpen() || !$('intro').hidden;
+    document.documentElement.style.setProperty('--tb', (UI.sheetOpen() ? 6 : full ? 66 : small ? 30 : 114) + 'px');   // messages sit just above whatever is at the bottom
+    // quiet: the videos list, the player or the trim screen is up, so a video on the website underneath stops playing
+    Native.call('chrome', { top, mini: 30 + sb, bar: (small ? 30 : 114) + sb, pass: !tab.home && !tab.failed && !covered, quiet: isOn('videos') || isOn('player') || isOn('trimPage'), solid: [] });
   }
   let startTimer = null;
   UI.onLayers = () => { chrome(); clearTimeout(startTimer); startTimer = setTimeout(() => { if (tab.home) drawStart(); }, 150); };   // coming back to the start page: its cards may have changed
@@ -30,8 +37,8 @@
   function setSmall(v) {
     v = v && !tab.home;
     if (v === small) return;
-    small = v; $('bbar').classList.toggle('small', small); $('vidFab').classList.toggle('low', small);
-    chrome(); setTimeout(chrome, 360);            // again when the button has finished moving
+    small = v; $('bbar').classList.toggle('small', small);
+    chrome();
   }
   Native.on('scroll', d => setSmall(!!d.down));
   $('bMini').onclick = () => setSmall(false);
@@ -40,17 +47,20 @@
   function draw() {
     $('start').classList.toggle('on', tab.home); $('web').hidden = tab.home;
     const adsOn = on('adblock', 'on') && !tab.adsOff;
-    $('addrLead').innerHTML = I(tab.home ? 'search' : tab.private ? 'mask' : 'shield'); $('addrLead').classList.toggle('on', !tab.home && adsOn && !tab.private);
+    $('engBtn').hidden = !tab.home; $('addrLead').hidden = tab.home;        // start page: the search engine's icon; on a website: the shield
+    $('addrLead').innerHTML = I(tab.private ? 'mask' : 'shield'); $('addrLead').classList.toggle('on', adsOn && !tab.private);
+    $('bMiniLead').innerHTML = I(tab.private ? 'mask' : 'shield');
     $('addrText').textContent = tab.home ? 'Search or type a link' : (tab.host || tab.url); $('addrText').classList.toggle('ph', tab.home);
     $('addrBtn').hidden = tab.home; $('addrBtn').innerHTML = I(tab.loading ? 'x' : 'reload'); $('addrBtn').setAttribute('aria-label', tab.loading ? 'Stop' : 'Reload');
     $('bBack').disabled = tab.home && !tab.hasPage; $('bHome').classList.toggle('on', tab.home);
     $('tabCount').textContent = tab.private ? tab.privateCount : tab.count;
-    $('bMini').textContent = tab.host;
+    $('bMiniText').textContent = tab.host;
     $('wprog').style.width = (tab.loading ? Math.max(8, tab.progress * 100) : 100) + '%'; $('wprog').style.opacity = tab.loading ? 1 : 0;
     $('werr').hidden = !tab.failed; $('werrText').textContent = tab.failed ? tab.failed + ' Check the address and your internet.' : '';
     const vids = tab.videos || [], best = vids.reduce((m, v) => Math.max(m, Math.min(v.w || 0, v.h || 0)), 0);
-    $('vidFab').hidden = tab.home || !vids.length || !!tab.failed;
-    $('vidFab').innerHTML = I('down') + (vids.length > 1 ? vids.length + ' videos' : 'Video' + (best ? ' · ' + best + 'p' : ''));
+    // a video was found on this page: a download arrow shows in the address pill, nothing lies over the page
+    $('addrGet').hidden = $('bMiniGet').hidden = tab.home || !vids.length || !!tab.failed;
+    $('addrGet').setAttribute('aria-label', vids.length > 1 ? 'Save one of the ' + vids.length + ' videos of this page' : 'Save the video of this page' + (best ? ', ' + best + 'p' : ''));
     if (tab.home) { if (small) setSmall(false); drawStart(); }
     chrome();
   }
@@ -61,8 +71,23 @@
   $('bBack').onclick = () => Native.call('nav', { a: tab.home ? 'page' : 'back' });
   $('bHome').onclick = () => Native.call('nav', { a: 'home' });
   $('bDown').onclick = () => { UI.openPage('videos'); if (Downloads.active()) UI.setTab('dl'); };
-  $('vidFab').onclick = () => Downloads.fromSite(tab.videos || [], tab);
-  const go = text => { UI.closePage('searchPage'); UI.closePage('historyPage'); UI.closePage('tabsPage'); UI.closePage('videos'); return Native.call('go', { text }); };
+  $('addrGet').onclick = () => Downloads.fromSite(tab.videos || [], tab);
+  const go = text => { UI.closeSheets(); UI.closePage('searchPage'); UI.closePage('tabsPage'); UI.closePage('videos'); return Native.call('go', { text }); };
+
+  // ---------- the search engine: its icon sits in the address pill, a tap on it changes the engine ----------
+  const engine = () => ENGINES[Store.get('engine', 'google')] ? Store.get('engine', 'google') : 'google';
+  const engMark = k => { const src = iconOf(ENGINES[k][1]); return (src ? '<img alt="" src="' + src + '">' : '') + ENGINES[k][0][0]; };   // its own icon once it is fetched, its first letter until then
+  function paintEngine() {
+    ['engBtn', 'engBtn2'].forEach(id => {
+      const b = $(id); b.innerHTML = engMark(engine()); b.setAttribute('aria-label', 'Search engine: ' + ENGINES[engine()][0] + '. Tap to change.');
+      const i = b.querySelector('img'); if (i) i.onerror = () => i.remove();
+    });
+  }
+  function pickEngine(e) {
+    UI.menu(e.currentTarget, Object.keys(ENGINES).map(k => ({ label: ENGINES[k][0], lead: '<span class="eng">' + engMark(k) + '</span>', icon: k === engine() ? 'check' : '', on: k === engine(),
+      tap: () => { Store.set('engine', k); paintEngine(); } })), true);
+  }
+  $('engBtn').onclick = pickEngine; $('engBtn2').onclick = pickEngine; paintEngine();
   UI.openUrl = async url => { await Native.call('tabOpen', { url }); UI.closePage('videos'); UI.closePage('settingsPage'); };
 
   // ---------- search: typing happens at the top of the screen ----------
@@ -101,13 +126,16 @@
   // ---------- start page ----------
   const letter = s => (s.replace(/^(https?:\/\/)?(www\.)?/, '')[0] || '?').toUpperCase();
   const hostOf = url => { try { return new URL(url).host.replace(/^www\./, ''); } catch (e) { return url; } };
-  const nameOf = host => { const p = host.split('.'); const n = p.length > 1 ? p[p.length - 2] : p[0]; return n.charAt(0).toUpperCase() + n.slice(1); };
+  // accounts.google.com, www.google.com and google.de/… are one site for the start page: "google.com" (or "bbc.co.uk")
+  const siteOf = host => { const p = host.split('.'), n = p.length; if (n <= 2 || /^[\d.]+$/.test(host)) return host; return p.slice(/^(co|com|org|net|gov|edu|ac)$/.test(p[n - 2]) && p[n - 1].length === 2 ? -3 : -2).join('.'); };
+  const signIn = host => /^(accounts?|login|signin|auth|oauth|sso|id|consent|myaccount)\./.test(host);    // pages that only sign you in are no place to go back to
+  const nameOf = host => { const p = siteOf(host).split('.'); const n = p[0]; return n.charAt(0).toUpperCase() + n.slice(1); };
   async function drawStart() {
     const v = on('contCard', 'on') && window.Videos ? Videos.last() : null;
     $('cont').hidden = !v;
     if (v) { $('contName').textContent = v.name; $('contTh').style.backgroundImage = v.thumb ? 'url("' + v.thumb + '")' : ''; $('contInfo').textContent = v.duration ? Math.max(1, Math.round(v.duration / 60)) + ' min' : ''; }
-    const pinned = Store.get('sites', []), hidden = Store.get('sitesHidden', []), taken = new Set(pinned.map(s => hostOf(s.url)));
-    const seen = {}; (await Native.call('history', { limit: 1500 }) || []).forEach(h => { const k = hostOf(h.url); if (!taken.has(k) && !hidden.includes(k)) seen[k] = (seen[k] || 0) + 1; });
+    const pinned = Store.get('sites', []), hidden = Store.get('sitesHidden', []), taken = new Set(pinned.map(s => siteOf(hostOf(s.url))));
+    const seen = {}; (await Native.call('history', { limit: 1500 }) || []).forEach(h => { const host = hostOf(h.url), k = siteOf(host); if (!signIn(host) && !taken.has(k) && !hidden.includes(k)) seen[k] = (seen[k] || 0) + 1; });
     const top = Object.keys(seen).sort((a, b) => seen[b] - seen[a]).slice(0, Math.max(0, 7 - pinned.length)).map(h => ({ url: 'https://' + h, title: nameOf(h), top: true }));
     const all = pinned.slice(0, 7).concat(top), box = $('sites');
     box.innerHTML = all.map(s => '<button class="tile"><i class="' + (s.top ? '' : 'p') + '"></i><span></span><em class="rm">' + I('x', 's') + '</em></button>').join('') +
@@ -118,7 +146,7 @@
       el.querySelector('i').textContent = letter(s.title || s.url); el.querySelector('span').textContent = s.title || hostOf(s.url);
       el.onclick = () => {
         if (!editing) { go(s.url); return; }
-        if (s.top) Store.set('sitesHidden', hidden.concat(hostOf(s.url))); else Store.set('sites', pinned.filter(p => p.url !== s.url));
+        if (s.top) Store.set('sitesHidden', hidden.concat(siteOf(hostOf(s.url)))); else Store.set('sites', pinned.filter(p => p.url !== s.url));
         drawStart();
       };
     });
@@ -131,7 +159,7 @@
     };
   }
   function pin(url, title) {
-    const sites = Store.get('sites', []).filter(s => hostOf(s.url) !== hostOf(url));
+    const sites = Store.get('sites', []).filter(s => siteOf(hostOf(s.url)) !== siteOf(hostOf(url)));
     if (sites.length >= 7) { UI.toast('The start page holds 7 sites. Remove one with Edit first.'); return; }
     sites.push({ url, title }); Store.set('sites', sites); UI.toast(title + ' is on your start page'); drawStart();
   }
@@ -155,7 +183,7 @@
     cell('search', 'Find on page', act('find'), { off: !web });
     cell('stopplay', 'Stop autoplay', () => { flip('autoplay', 'off'); UI.closeSheets(); UI.toast(on('autoplay', 'off') ? 'Videos on websites wait for your tap. This holds for tabs you open from now on.' : 'Websites may start videos by themselves again, in tabs you open from now on.'); }, { on: on('autoplay', 'off') });
     cell('share', 'Share', act('share'), { off: !web });
-    cell('clock', 'History', () => { UI.closeSheets(); openHistory(); });
+    cell('clock', 'History', openHistory);
     cell('cam', 'Videos', () => { UI.closeSheets(); UI.openPage('videos'); });
     cell('mask', 'Private tab', () => { UI.closeSheets(); Native.call('tabOpen', { private: true }); });
     cell('gear', 'Settings', () => { UI.closeSheets(); openSettings(); });
@@ -174,8 +202,9 @@
     UI.toast('Ad block is ' + (tab.adsOff ? 'off' : 'on') + ' for ' + tab.host);
   };
   async function clearHistory() {
-    if (!await UI.confirm('Clear the history?', 'The list of visited pages and the recently closed tabs are removed. Your open tabs and your videos stay.', 'Clear history')) return;
-    await Native.call('historyClear'); UI.toast('History cleared'); if (UI.pageOpen('historyPage')) openHistory(); if (tab.home) drawStart();
+    const fromList = !$('historySheet').hidden;
+    if (!await UI.confirm('Clear the history?', 'The list of visited pages and the recently closed tabs are removed. Your open tabs and your videos stay.', 'Clear history')) { if (fromList) openHistory(); return; }
+    await Native.call('historyClear'); UI.toast('History cleared'); if (tab.home) drawStart();
   }
 
   // ---------- history ----------
@@ -184,33 +213,78 @@
     if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; if (m < 1440) return Math.floor(m / 60) + ' h ago';
     return new Date(ts * 1000).toLocaleDateString('en', { day: 'numeric', month: 'short' });
   }
-  async function openHistory() {
+  // A sheet over the lower 70% of the screen; the page you were on stays visible above it.
+  async function drawHistory() {
     const items = await Native.call('history', { limit: 300 }) || [], list = $('histList');
     list.innerHTML = ''; list.hidden = !items.length; $('histNone').hidden = !!items.length; $('histClear').hidden = !items.length;
-    items.forEach(h => row(list, 'clock', h.title || short(h.url), short(h.url) + ' · ' + ago(h.time), () => go(h.url)));
-    UI.openPage('historyPage');
+    items.forEach(h => {
+      const el = document.createElement('div'), src = iconOf(hostOf(h.url)); el.className = 'opt hrow'; el.setAttribute('role', 'button'); el.tabIndex = 0;
+      el.innerHTML = '<em class="fav">' + I('globe') + (src ? '<img alt="" src="' + src + '">' : '') + '</em><span class="g"><span></span><small></small></span><button class="more" aria-label="More">' + I('more') + '</button>';
+      el.querySelector('.g span').textContent = h.title || short(h.url); el.querySelector('small').textContent = short(h.url) + ' · ' + ago(h.time);
+      const img = el.querySelector('img'); if (img) img.onerror = () => img.remove();          // no icon fetched for this site (yet): the globe stays
+      el.onclick = e => { const more = e.target.closest('.more'); if (more) historyMenu(more, h); else go(h.url); };
+      list.appendChild(el);
+    });
+  }
+  async function openHistory() { await drawHistory(); UI.openSheet('historySheet'); }
+  function historyMenu(anchor, h) {
+    UI.menu(anchor, [
+      { label: 'Open in new tab', icon: 'plus', tap: () => { UI.closeSheets(); Native.call('tabOpen', { url: h.url }); } },
+      { label: 'Open in background tab', icon: 'tabs', tap: async () => { await Native.call('tabOpen', { url: h.url, background: true }); UI.toast('Opened in a background tab'); } },
+      { label: 'Open in private tab', icon: 'mask', tap: () => { UI.closeSheets(); Native.call('tabOpen', { url: h.url, private: true }); } },
+      { label: 'Add to start page', icon: 'home', tap: () => { let o = h.url; try { o = new URL(h.url).origin; } catch (e) {} pin(o, nameOf(hostOf(h.url))); } },
+      { label: 'Share link', icon: 'share', tap: () => Native.call('shareLink', { url: h.url }) },
+      { label: 'Delete', icon: 'trash', red: true, tap: async () => { await Native.call('historyDelete', { url: h.url, time: h.time }); await drawHistory(); if (tab.home) drawStart(); } }
+    ]);
   }
   $('histClear').onclick = clearHistory;
 
   // ---------- tabs ----------
+  // The page shrinks into its little window, and a little window grows back into the page.
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cardOf = id => [...$('tabGrid').children].find(c => c.dataset.id === id);
+  const ROUND = '0px 0px 24px 24px';
+  function morph(thumb, from, to, round) {
+    const g = document.createElement('div'), box = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    g.className = 'ghost'; g.style.backgroundImage = 'url("' + thumb + '")'; Object.assign(g.style, box(from)); document.body.appendChild(g);
+    const a = g.animate([Object.assign(box(from), { borderRadius: round[0] }), Object.assign(box(to), { borderRadius: round[1] })], { duration: 380, easing: 'cubic-bezier(.3,.85,.3,1)', fill: 'forwards' });
+    return a.finished.catch(() => {}).then(() => g);
+  }
+  const loaded = src => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = src; setTimeout(r, 400); });
   async function openTabs() {
+    const from = pageRect(tab.home);
     tabList = await Native.call('tabs') || [];
     kind = tab.private ? 'p' : 'n'; $('tabSearch').value = '';
-    drawTabs(); UI.openPage('tabsPage');
+    drawTabs();
+    const t = tabList.find(x => x.active);
+    if (t && t.thumb && !still()) await loaded(t.thumb);
+    UI.openPage('tabsPage');
+    const card = t && t.thumb && !still() && cardOf(t.id); if (!card) return;
+    card.scrollIntoView({ block: 'center' });
+    const shot = card.querySelector('.shot'); shot.style.visibility = 'hidden';
+    const g = await morph(t.thumb, from, shot.getBoundingClientRect(), ['0px', ROUND]);
+    shot.style.visibility = ''; g.remove();
+  }
+  async function leaveTabs(id) {
+    const t = tabList.find(x => x.id === id), card = t && cardOf(id), r = card && card.querySelector('.shot').getBoundingClientRect();
+    await Native.call('tabSelect', { id });
+    if (!t || !t.thumb || !r || r.bottom < 0 || r.top > innerHeight || still()) { UI.closePage('tabsPage'); return; }
+    const g = await morph(t.thumb, r, pageRect(t.home), [ROUND, '0px']);
+    UI.closePage('tabsPage', true); setTimeout(() => g.remove(), 80);       // the real page is underneath by now
   }
   function drawTabs() {
     const q = $('tabSearch').value.trim().toLowerCase(), mine = tabList.filter(t => t.private === (kind === 'p'));
     const shown = mine.filter(t => !q || (t.title + ' ' + t.url).toLowerCase().includes(q)), grid = $('tabGrid');
     $('tabsTitle').textContent = mine.length ? mine.length + (kind === 'p' ? ' private' : '') + (mine.length === 1 ? ' tab' : ' tabs') : kind === 'p' ? 'No private tabs' : 'No tabs';
     $('tabKind').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === kind));
-    grid.innerHTML = shown.map(t => '<div class="tabc' + (t.active ? ' on' : '') + '" role="button" tabindex="0"><div class="tt"><i></i><span></span><button class="tx" aria-label="Close tab">' + I('x', 's') + '</button></div><div class="shot"></div></div>').join('');
+    grid.innerHTML = shown.map(t => '<div class="tabc' + (t.active ? ' on' : '') + '" data-id="' + t.id + '" role="button" tabindex="0"><div class="tt"><i></i><span></span><button class="tx" aria-label="Close tab">' + I('x', 's') + '</button></div><div class="shot"></div></div>').join('');
     grid.querySelectorAll('.tabc').forEach((el, i) => {
       const t = shown[i];
       el.querySelector('i').textContent = t.home ? 'H' : letter(t.host || t.url); el.querySelector('.tt span').textContent = t.home ? 'Start page' : (t.title || t.host || t.url);
       const shot = el.querySelector('.shot'); if (t.thumb) shot.style.backgroundImage = 'url("' + t.thumb + '")'; else shot.innerHTML = I(t.home ? 'home' : 'globe');
       el.onclick = async e => {
         if (e.target.closest('.tx')) { tabList = await Native.call('tabClose', { id: t.id }) || []; drawTabs(); return; }
-        await Native.call('tabSelect', { id: t.id }); UI.closePage('tabsPage');
+        leaveTabs(t.id);
       };
     });
     $('tabNone').hidden = shown.length > 0;
@@ -221,7 +295,7 @@
   $('tabSearch').addEventListener('input', drawTabs);
   $('tabKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { kind = b.dataset.v; drawTabs(); } });
   $('tabNew').onclick = async () => { await Native.call('tabOpen', { private: kind === 'p' }); UI.closePage('tabsPage'); };
-  $('tabsDone').onclick = () => UI.closePage('tabsPage');
+  $('tabsDone').onclick = () => { const t = tabList.find(x => x.active && x.private === (kind === 'p')); if (t) leaveTabs(t.id); else UI.closePage('tabsPage'); };
   $('tabsCloseAll').onclick = async () => {
     const r = await Native.call('tabsCloseAll', { private: kind === 'p' }), n = r && r.closed || 0;
     tabList = await Native.call('tabs') || []; drawTabs();
@@ -251,7 +325,7 @@
     c = sec('Browsing');
     const eng = line(c, 'Search engine', '', '<div class="seg" id="engSeg"><button data-v="google">Google</button><button data-v="duckduckgo">Duck</button><button data-v="yandex">Yandex</button></div>');
     const paintEng = () => eng.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === Store.get('engine', 'google')));
-    eng.querySelectorAll('button').forEach(b => { b.onclick = () => { Store.set('engine', b.dataset.v); paintEng(); }; }); paintEng();
+    eng.querySelectorAll('button').forEach(b => { b.onclick = () => { Store.set('engine', b.dataset.v); paintEng(); paintEngine(); }; }); paintEng();
     sw(c, 'Bring tabs back after a restart', 'restore', 'on');
     line(c, 'Recently closed tabs', '', '<span class="val">' + I('chev', 's') + '</span>', recentlyClosed);
     c = sec('Sound');
@@ -280,5 +354,5 @@
 
   // ---------- start ----------
   Native.call('tabState').then(st => { if (st && st.id) tab = st; draw(); });
-  window.Browser = { openTabs, openMenu, openSettings, openHistory, go, state: () => tab, _test: { setSmall, chrome } };
+  window.Browser = { openTabs, openMenu, openSettings, openHistory, go, state: () => tab, _test: { setSmall, chrome, siteOf, pageRect } };
 })();

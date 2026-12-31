@@ -48,8 +48,8 @@
       case 'tabState': return bState();
       case 'go': bGo(t, a.text); bSay(); return { ok: true };
       case 'nav': if (a.a === 'home' || a.a === 'back') t.home = true; else if (a.a === 'page') t.home = !t.url; bSay(); return { ok: true };
-      case 'tabs': return B.tabs.map(x => ({ id: x.id, title: x.title, host: bHost(x.url), url: x.url, home: x.home, private: x.private, active: x.id === B.on, thumb: '' }));
-      case 'tabOpen': { const x = { id: 't' + (++B.n), url: '', title: '', home: true, private: !!a.private, desktop: false }; B.tabs.push(x); B.on = x.id; if (a.url) bGo(x, a.url); bSay(); return { id: x.id }; }
+      case 'tabs': return B.tabs.map(x => ({ id: x.id, title: x.title, host: bHost(x.url), url: x.url, home: x.home, private: x.private, active: x.id === B.on, thumb: window.__thumb || '' }));
+      case 'tabOpen': { const x = { id: 't' + (++B.n), url: '', title: '', home: true, private: !!a.private, desktop: false }; B.tabs.push(x); if (!a.background) B.on = x.id; if (a.url) bGo(x, a.url); bSay(); return { id: x.id }; }
       case 'tabSelect': B.on = a.id; bSay(); return { ok: true };
       case 'tabClose': { const x = B.tabs.find(y => y.id === a.id); if (x.url && !x.private) B.closed.unshift({ url: x.url, title: x.title }); B.tabs = B.tabs.filter(y => y !== x);
         if (!B.tabs.some(y => !y.private)) B.tabs.push({ id: 't' + (++B.n), url: '', title: '', home: true, private: false }); if (!bCur()) B.on = B.tabs[0].id; bSay(); return browserStandIn('tabs', {}); }
@@ -60,6 +60,8 @@
       case 'page': if (a.a === 'desktop') { t.desktop = !t.desktop; bSay(); } return { ok: true };
       case 'history': { const q = (a.q || '').toLowerCase(); return B.hist.filter(h => !q || (h.title + ' ' + h.url).toLowerCase().includes(q)).slice(0, a.limit || 300); }
       case 'historyClear': B.hist = []; B.closed = []; return { ok: true };
+      case 'historyDelete': B.hist = B.hist.filter(h => !(h.url === a.url && h.time === a.time)); return { ok: true };
+      case 'shareLink': return { ok: true };
       case 'siteDataClear': case 'rulesChanged': bSay(); return { ok: true };
       case 'rulesStatus': return { lists: [], ready: true };
       case 'hlsInfo': return /nope/.test(a.url) ? { error: 'This video is protected and can\'t be saved.' } : { duration: 600, variants: [{ url: 'https://cdn.example/stream/720.m3u8', w: 1280, h: 720, bandwidth: 2500000 }, { url: 'https://cdn.example/stream/360.m3u8', w: 640, h: 360, bandwidth: 800000 }] };

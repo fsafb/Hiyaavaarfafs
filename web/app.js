@@ -138,6 +138,7 @@
     UI.openSheet('itemSheet');
   }
   $('vBack').onclick = () => { if (folder) openFolder(''); else UI.closePage('videos'); };
+  UI.pageBack.videos = () => { if (!folder) return false; openFolder(''); return true; };      // a swipe to the right inside a folder goes up one level
 
   // ---------- trash you can look into ----------
   async function openTrash() {
@@ -219,6 +220,7 @@
       if (h !== 'p-active' && h !== 'p-done' && h !== 'p-trim') P.clear();
       if (h === 'p-offer') Premium.open();
       else if (h === 'p-pay') { Premium.open(); await P.getPremium(); }
+      else if (h === 'p-paid') { Premium.open(); await P.getPremium(); await wait(1300); P.pay('paid'); }
       else if (h === 'p-fail') { Premium.open(); window.__face = 'failed'; await P.getPremium(); await wait(900); await P.buy(); }   // in the simulator Face ID is not set up, so this shows what happens then
       else if (h === 'p-done') { P.grant(); P.done(); }
       else if (h === 'p-active') { P.grant(); Premium.open(); }
@@ -236,6 +238,8 @@
       else if (h === 'b-tabs') { await Native.call('go', { text: site }); await wait(Native.isNative ? 3500 : 100); await Native.call('tabOpen', {}); await Browser.openTabs(); }
       else if (h === 'b-settings') Browser.openSettings();
       else if (h === 'b-history') await Browser.openHistory();
+      else if (h === 'b-histmenu') { await Browser.openHistory(); await wait(700); const m = document.querySelector('#histList .more'); if (m) m.click(); }
+      else if (h === 'b-engine') $('engBtn').click();
       else if (h === 'b-search') { $('addr').onclick(); $('searchInput').value = 'exa'; $('searchInput').dispatchEvent(new Event('input')); await wait(400); }
       await wait(500); return;
     }

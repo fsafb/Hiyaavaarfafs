@@ -39,6 +39,12 @@ final class HiyaaUITests: XCTestCase {
         app.typeText(site + page + "\n")
     }
 
+    /// Drags like a finger: down on one spot, along, up.
+    private func drag(from: XCUICoordinate, by: CGVector) {
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(by))
+        sleep(1)
+    }
+
     /// Website things are tapped by position: that is exactly what a finger does, whatever lies on top.
     private func press(_ element: XCUIElement) {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -54,6 +60,37 @@ final class HiyaaUITests: XCTestCase {
         app.launchArguments = ["-uitest", "-screen", "ui"]
         app.launch()
         result("the start page is up", thing("Search or type a link", wait: 40) != nil)
+
+        // ---- the keyboard of the address field ----
+        thing("Search or type a link")?.tap()
+        sleep(2)
+        if app.keyboards.firstMatch.exists {
+            let bar = app.toolbars.buttons["Done"].exists, space = app.keyboards.keys["space"].exists || app.keyboards.keys["Leerzeichen"].exists
+            result("the address field brings the normal keyboard, without the bar of arrows and Done", !bar && space, "bar above the keyboard: \(bar), space key: \(space)")
+            picture("ui-0-keyboard")
+        } else {
+            print("UIRESULT NOTE the on-screen keyboard does not show in this simulator, so its look could not be checked")
+        }
+        thing("Cancel")?.tap()
+        sleep(1)
+
+        // ---- fingers on the app's own pages: swipe right closes a page, a sheet can be pulled down ----
+        thing("Settings")?.tap()
+        if thing("Hide cookie banners", wait: 6) != nil {
+            drag(from: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)), by: CGVector(dx: 300, dy: 0))
+            result("a swipe to the right closes Settings", thing("Hide cookie banners", wait: 1) == nil)
+        } else {
+            result("a swipe to the right closes Settings", false, "Settings did not open")
+        }
+        thing("Menu")?.tap()
+        if let tile = thing("History", wait: 6) {
+            drag(from: tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), by: CGVector(dx: 0, dy: 380))
+            let menu = thing("Save as PDF", wait: 1) != nil, history = starts("Nothing here yet", wait: 1) != nil || thing("Clear", wait: 1) != nil
+            result("the menu sheet can be pulled down with a finger on it", !menu && !history, "menu still there: \(menu), history opened by mistake: \(history)")
+            picture("ui-0-after-pull")
+        } else {
+            result("the menu sheet can be pulled down with a finger on it", false, "the menu did not open")
+        }
 
         // ---- a website under the app's own layer ----
         open("page.html")
@@ -102,6 +139,20 @@ final class HiyaaUITests: XCTestCase {
         sleep(1)
         result("a tap on the small bar brings it back", thing("Tabs", wait: 3)?.isHittable == true)
         picture("ui-4-bar-back")
+
+        // ---- a window that a website opens after a tap (how "Continue with Google" works) ----
+        thing("Start page")?.tap()
+        sleep(1)
+        open("opener.html")
+        if let button = thing("Continue with a window", wait: 25) {
+            press(button)
+            let came = thing("The window", wait: 12) != nil
+            picture("ui-4-window")
+            let back = thing("A page that opens a window", wait: 15) != nil
+            result("a tap on a sign-in button opens its window as a tab, and you are back when it is done", came && back, "window seen: \(came), back on the page: \(back)")
+        } else {
+            result("a tap on a sign-in button opens its window as a tab, and you are back when it is done", false, "the test page did not open")
+        }
 
         // ---- the pretend purchase, confirmed by the real Face ID check ----
         thing("Start page")?.tap()

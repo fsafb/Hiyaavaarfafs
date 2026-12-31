@@ -6,6 +6,9 @@
                                  (run by the build, so every build carries fresh lists; a failed download only means fewer rules)
   python3 ci/blocklist.py test   checks the converter on a few sample lines
 
+Besides the lists for iOS there are plain lists of advertising networks (App/Rules/popups-*.txt, one domain per line).
+The app looks a domain up there when a page opens a window after a tap: sign-ins open, advertising windows don't.
+
 Only rule shapes that convert safely are taken: whole domains ("||ads.example^"), plain paths on a domain, and
 simple hide-this-element selectors. Each output file is one list for iOS; a list that iOS rejects only loses itself.
 """
@@ -37,8 +40,8 @@ def safe_selector(s):
 
 
 def convert(text):
-    """Filter-list text -> (blocked [(host, path)], generic selectors, {domains tuple: [selectors]})."""
-    nets, generic, per_site, allow_hosts, allow_sel = [], [], {}, set(), set()
+    """Filter-list text -> (blocked [(host, path)], generic selectors, {domains tuple: [selectors]}, pop-up domains)."""
+    nets, generic, per_site, allow_hosts, allow_sel, pops = [], [], {}, set(), set(), []
     for line in text.splitlines():
         line = line.strip()
         if not line or line[0] in '![':
@@ -60,12 +63,22 @@ def convert(text):
         if not HOST.match(host): continue
         if allow:
             allow_hosts.add(host); continue
+        if options and rest == '^' and 'popup' in options.split(',') and 'domain=' not in options: pops.append(host)     # "windows going there are advertising"
         if options not in (None, 'third-party'): continue
         if rest == '^': nets.append((host, ''))
         elif rest and PATH.match(rest) and len(rest) < 80: nets.append((host, rest))
     nets = [n for n in dict.fromkeys(nets) if n[0] not in allow_hosts]
     generic = [s for s in dict.fromkeys(generic) if s not in allow_sel]
-    return nets, generic, per_site
+    pops = [h for h in dict.fromkeys(pops) if h not in allow_hosts]
+    return nets, generic, per_site, pops
+
+
+def write_hosts(name, hosts, log):
+    hosts = sorted(set(hosts))
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, name + '.txt'), 'w') as f:
+        f.write('\n'.join(hosts) + '\n')
+    log.append('%s: %d domains' % (name, len(hosts)))
 
 
 def write(name, rules, log):
@@ -111,6 +124,7 @@ def base():
     assert all(HOST.match(h) for h in AD_HOSTS) and all(safe_selector(s) for s in AD_LOOKS + COOKIE_LOOKS)
     write('rules-ads-0base', [block(h) for h in AD_HOSTS] + [hide(AD_LOOKS)], log)
     write('rules-cookies-0base', [hide(group) for group in chunks(COOKIE_LOOKS, 40)], log)
+    write_hosts('popups-0base', AD_HOSTS + ['popup-ad.test'], log)      # the last one exists nowhere; the automatic test opens a window to it
     return log
 
 
@@ -126,9 +140,11 @@ def lists():
             request = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Hiyaa build)'})
             text = urllib.request.urlopen(request, timeout=60).read().decode('utf-8', 'replace')
             if len(text) < 20000 or '||' not in text and '##' not in text: raise ValueError('that is not a filter list (%d characters)' % len(text))
-            nets, generic, per_site = convert(text)
+            nets, generic, per_site, pops = convert(text)
             if 'privacy' in prefix: generic, per_site = [], {}       # the tracker list is only used for its domains
             emit(prefix, nets, generic, per_site, log)
+            if 'easylist' in prefix:                                 # whole advertising domains: a window that goes there is an ad too
+                write_hosts('popups-1easylist', pops + [h for h, path in nets if not path], log)
         except Exception as e:                                      # the build goes on with the lists it has
             log.append('%s: not updated (%s)' % (prefix, e))
     return log
@@ -141,6 +157,8 @@ def test():
 ||tracker.example^$third-party
 ||cdn.example.org/ads/banner.js
 ||only-popups.example^$popup
+||both.example^$third-party,popup
+||popup-on-one-site.example^$popup,domain=a.com
 ||scripted.example^$script,domain=a.com
 ||wild*.example^
 ||bücher.example^
@@ -157,8 +175,9 @@ news.example,blog.example##.promo
 shop.example#@#.ad-box
 weird.example#?#.x:-abp-has(.y)
 '''
-    nets, generic, per_site = convert(sample)
+    nets, generic, per_site, pops = convert(sample)
     assert nets == [('ads.example.com', ''), ('tracker.example', ''), ('cdn.example.org', '/ads/banner.js')], nets
+    assert pops == ['only-popups.example', 'both.example'], pops
     assert generic == ['#sponsor_1', 'div[id^="ad-"] > .inner'], generic       # ".ad-box" has an exception somewhere, so it is never hidden
     assert per_site == {('blog.example', 'news.example'): ['.promo']}, per_site
     r = block('cdn.example.org', '/ads/banner.js')

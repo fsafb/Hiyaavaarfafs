@@ -58,6 +58,7 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         webView.allowsLinkPreview = false
         webView.navigationDelegate = self
         view.addSubview(webView)
+        plainKeyboard()
 
         NotificationCenter.default.addObserver(forName: VideoStore.didChange, object: nil, queue: .main) { [weak self] _ in
             self?.send("library", [:])
@@ -94,6 +95,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         if let i = args.firstIndex(of: "-site"), i + 1 < args.count, URL(string: args[i + 1]) != nil, !args[i + 1].contains("'"), !args[i + 1].contains("\\") {
             start += " window.__site = '\(args[i + 1])';"       // the test website of the automatic build
         }
+        let icons = Icons.shared.dir.absoluteString             // where the website icons are kept; the pages show them from there
+        if !icons.contains("'") && !icons.contains("\\") { start += " window.__icons = '\(icons)';" }
         let scripts = webView.configuration.userContentController
         scripts.removeAllUserScripts()
         scripts.addUserScript(WKUserScript(source: start, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -272,6 +275,29 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
                 reply(id, ["error": "unknown command " + cmd])
             }
         }
+    }
+
+    /// The app's own text fields (address, names) get the plain keyboard, without the bar of arrows and "Done" that web pages get.
+    /// The part of the web view that holds the keyboard gets a twin of its own kind that simply has no such bar.
+    private func plainKeyboard() {
+        guard let content = webView.scrollView.subviews.first(where: { String(describing: type(of: $0)).hasPrefix("WKContent") }),
+              let base: AnyClass = object_getClass(content) else { return }
+        let name = "HiyaaPlain" + NSStringFromClass(base)
+        var plain: AnyClass? = NSClassFromString(name)
+        if plain == nil, let made = objc_allocateClassPair(base, name, 0) {
+            let none: @convention(block) (AnyObject) -> AnyObject? = { _ in nil }
+            _ = class_addMethod(made, #selector(getter: UIResponder.inputAccessoryView), imp_implementationWithBlock(none), "@@:")
+            objc_registerClassPair(made)
+            plain = made
+        }
+        if let plain = plain { _ = object_setClass(content, plain) }
+    }
+
+    /// A picture of a part of the app's own page (the start page), for the tab overview.
+    func snapshotShell(_ rect: CGRect, done: @escaping (UIImage?) -> Void) {
+        let options = WKSnapshotConfiguration()
+        options.rect = rect
+        webView.takeSnapshot(with: options) { image, _ in done(image) }
     }
 
     func setHole(_ rect: CGRect?, solids: [CGRect]) {

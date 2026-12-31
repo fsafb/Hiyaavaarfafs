@@ -7,6 +7,7 @@ import UIKit
 final class Premium: NSObject, AVAudioPlayerDelegate {
     static let shared = Premium()
     private var player: AVAudioPlayer?
+    private var before: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?   // how the sound was set up before the pay sound
 
     /// The plain Face ID scan of the iPhone. Answers ["ok": true], or ["ok": false, "why": cancelled | failed | locked | none].
     func faceID(reason: String, done: @escaping ([String: Any]) -> Void) {
@@ -34,18 +35,21 @@ final class Premium: NSObject, AVAudioPlayerDelegate {
         buzz("success")
         guard let file = Bundle.main.url(forResource: "pay", withExtension: "wav"), let made = try? AVAudioPlayer(contentsOf: file) else { return }
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, options: [.mixWithOthers])
+        if before == nil { before = (session.category, session.mode, session.categoryOptions) }
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? session.setActive(true)
         made.delegate = self
         player = made
+        made.prepareToPlay()
         made.play()
     }
 
+    /// Afterwards the sound setup is put back exactly as it was. It is not switched off: the videos of the app use the same one,
+    /// and switching it off behind their back left the player without sound.
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         self.player = nil
-        let session = AVAudioSession.sharedInstance()
-        try? session.setActive(false, options: [.notifyOthersOnDeactivation])
-        try? session.setCategory(.playback)                  // back to how the app starts
+        if let was = before { try? AVAudioSession.sharedInstance().setCategory(was.0, mode: was.1, options: was.2) }
+        before = nil
     }
 
     func buzz(_ kind: String) {
