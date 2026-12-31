@@ -248,7 +248,9 @@ html,body{background:transparent}
 /* the search engine's own icon; a tap changes the engine */
 .eng{position:relative;width:28px;height:28px;margin-left:-5px;border-radius:50%;background:#fff;color:#3a2230;display:grid;place-items:center;font-size:14px;font-weight:800;flex-shrink:0}
 .eng::after{content:'';position:absolute;left:50%;top:50%;width:46px;height:46px;transform:translate(-50%,-50%)}
-.eng img,.fav img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;background:#fff}.eng img{inset:4px;width:20px;height:20px;border-radius:0;object-fit:contain}
+/* a site's icon lies whole on a white round plate: 28 points in a 40-point circle, so no corner is cut and dark icons stay readable */
+.fav img{position:absolute;inset:6px;width:28px;height:28px;border-radius:6px;object-fit:contain;background:#fff;box-shadow:0 0 0 6px #fff}
+.eng img{position:absolute;inset:4px;width:20px;height:20px;object-fit:contain;background:#fff}
 .addr .lead{color:var(--muted);display:grid;flex-shrink:0}.addr .lead.on{color:var(--accent)}
 .apill{flex:1;min-width:0;height:100%;display:flex;align-items:center;gap:10px;text-align:left;font-weight:700;font-size:15px}
 .apill .g{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.apill .g.ph{color:#8a7982}

@@ -128,8 +128,8 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         case "nav":
             nav(args["a"] as? String ?? "")
             reply(ok)
-        case "tabs":
-            snapshot(active) { [weak self] in reply(self?.tabList() ?? []) }
+        case "tabs":                                         // "home": the pages say the start page is what they show right now
+            snapshot(active, startPageShown: args["home"] as? Bool == true) { [weak self] in reply(self?.tabList() ?? []) }
         case "tabOpen":
             let url = resolve(args["url"] as? String ?? "")
             if args["background"] as? Bool == true, let url = url {      // loads behind the current tab and stays silent until it is looked at
@@ -236,6 +236,15 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     }
 
     private func select(_ t: Tab) {
+        if let old = active, old !== t, !old.atHome, let wv = old.webView, !wv.isHidden {
+            // the tab that is left gets a fresh picture for its little window in the overview
+            let options = WKSnapshotConfiguration()
+            options.afterScreenUpdates = false               // as it looks right now; a moment later it is out of sight
+            let file = shotFile(old)
+            wv.takeSnapshot(with: options) { image, _ in
+                if let data = image?.jpegData(compressionQuality: 0.7) { try? data.write(to: file, options: .atomic) }
+            }
+        }
         active = t
         t.lastUsed = Date()
         if !t.atHome, let url = t.url {
@@ -389,7 +398,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     }
 
     /// A picture of what the tab shows right now, in full sharpness: the tab overview starts from it at full size.
-    private func snapshot(_ t: Tab?, done: @escaping () -> Void) {
+    private func snapshot(_ t: Tab?, startPageShown: Bool, done: @escaping () -> Void) {
         guard let t = t else { done(); return }
         let file = shotFile(t)
         let keep: (UIImage?) -> Void = { image in
@@ -397,6 +406,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
             done()
         }
         if t.atHome {                                        // the start page is drawn by the app's own pages
+            guard startPageShown else { done(); return }     // they have not drawn it yet: no picture is better than an empty one
             host.snapshotShell(CGRect(x: 0, y: top, width: container.bounds.width, height: max(1, container.bounds.height - top - bar)), done: keep)
         } else if let wv = t.webView, !wv.isHidden {
             wv.takeSnapshot(with: nil) { image, _ in keep(image) }

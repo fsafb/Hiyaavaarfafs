@@ -68,6 +68,9 @@
     if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
     applyBoost();
   }
+  // The boost can lose its voice when something else takes the iPhone's sound for a moment (a call, Siri, the pay sound):
+  // it then thinks it is still playing and stays silent. Off and on again always brings it back, and takes no time.
+  function wakeAudio() { if (!ctx) return; const c = ctx; c.suspend().then(() => c.resume()).catch(() => {}); }
   function applyBoost() {
     const b = loud();
     if (gain) gain.gain.value = video.muted ? 0 : b;
@@ -85,6 +88,7 @@
   video.addEventListener('volumechange', applyBoost);
   video.addEventListener('play', () => { if (!isOpen) video.pause(); });       // nothing may play (or be heard) once the player was left
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); });   // sound back after leaving the app
+  Native.on('active', () => { if (isOpen) wakeAudio(); });       // back from a call or from another app with the player still open
 
   // ---------- queue ----------
   function playItem(i) {
@@ -332,7 +336,9 @@
     UI.showView('player');
     Native.call('bars', { hidden: true });
     video.muted = startSound === 'off' ? true : startSound === 'on' ? false : load('muted', 'false') === 'true';
+    const had = !!ctx;
     setupAudio(); applyMix(); layout();
+    if (had) wakeAudio();                      // every video starts with a boost that is surely awake
     playItem(index || 0);
     show(false);                               // a video opens with nothing on top
     if (video.muted) ptoast('Sound is off. Tap the screen, then the speaker.');

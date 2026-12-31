@@ -218,7 +218,8 @@
     const items = await Native.call('history', { limit: 300 }) || [], list = $('histList');
     list.innerHTML = ''; list.hidden = !items.length; $('histNone').hidden = !!items.length; $('histClear').hidden = !items.length;
     items.forEach(h => {
-      const el = document.createElement('div'), src = iconOf(hostOf(h.url)); el.className = 'opt hrow'; el.setAttribute('role', 'button'); el.tabIndex = 0;
+      let site = ''; try { site = new URL(h.url).hostname.replace(/^www\./, ''); } catch (e) {}       // the icons are kept under the plain site name
+      const el = document.createElement('div'), src = iconOf(site); el.className = 'opt hrow'; el.setAttribute('role', 'button'); el.tabIndex = 0;
       el.innerHTML = '<em class="fav">' + I('globe') + (src ? '<img alt="" src="' + src + '">' : '') + '</em><span class="g"><span></span><small></small></span><button class="more" aria-label="More">' + I('more') + '</button>';
       el.querySelector('.g span').textContent = h.title || short(h.url); el.querySelector('small').textContent = short(h.url) + ' · ' + ago(h.time);
       const img = el.querySelector('img'); if (img) img.onerror = () => img.remove();          // no icon fetched for this site (yet): the globe stays
@@ -253,7 +254,7 @@
   const loaded = src => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = src; setTimeout(r, 400); });
   async function openTabs() {
     const from = pageRect(tab.home);
-    tabList = await Native.call('tabs') || [];
+    tabList = await Native.call('tabs', { home: tab.home }) || [];       // "home": the start page is on screen right now, so a picture of it can be taken
     kind = tab.private ? 'p' : 'n'; $('tabSearch').value = '';
     drawTabs();
     const t = tabList.find(x => x.active);

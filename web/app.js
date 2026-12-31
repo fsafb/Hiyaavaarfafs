@@ -239,7 +239,7 @@
       else if (h === 'b-settings') Browser.openSettings();
       else if (h === 'b-history') await Browser.openHistory();
       else if (h === 'b-histmenu') { await Browser.openHistory(); await wait(700); const m = document.querySelector('#histList .more'); if (m) m.click(); }
-      else if (h === 'b-engine') $('engBtn').click();
+      else if (h === 'b-engine') { await wait(700); $('engBtn').click(); }
       else if (h === 'b-search') { $('addr').onclick(); $('searchInput').value = 'exa'; $('searchInput').dispatchEvent(new Event('input')); await wait(400); }
       await wait(500); return;
     }
@@ -291,6 +291,9 @@
         let played = 0; for (let i = 0; i < v.played.length; i++) played += v.played.end(i) - v.played.start(i);
         ok('player plays with boost attached', played > 1.5, played.toFixed(1) + ' s played in 4 s, sound engine ' + T.audio() + ', muted ' + v.muted);
         const lvl = await T.level(); ok('boost hears the video sound', lvl > 4, 'level ' + lvl + ' of 255');
+        Player.close(); await new Promise(r => setTimeout(r, 700));
+        Player.open([long], 0); await new Promise(r => setTimeout(r, 2500));      // the second video: the boost was switched off and on again for it
+        const lvl2 = await T.level(); ok('the boost still carries the sound for the next video', lvl2 > 4 && T.audio() === 'running', 'level ' + lvl2 + ' of 255, sound engine ' + T.audio());
         Player.close();
       }
       if (long) {                                          // cutting a video shorter (the Premium feature), on the real iPhone side

@@ -146,12 +146,13 @@ final class HiyaaUITests: XCTestCase {
         open("opener.html")
         if let button = thing("Continue with a window", wait: 25) {
             press(button)
-            let came = thing("The window", wait: 12) != nil
+            let came = thing("The window", wait: 6) != nil        // it is only up for three seconds; a slow simulator may miss it
             picture("ui-4-window")
-            let back = thing("A page that opens a window", wait: 15) != nil
-            result("a tap on a sign-in button opens its window as a tab, and you are back when it is done", came && back, "window seen: \(came), back on the page: \(back)")
+            let answer = thing("The window said: hello from the window", wait: 20) != nil
+            picture("ui-4-window-back")
+            result("a tap on a sign-in button opens its window, the window reports back, and you are on the page again", answer, "window seen on screen: \(came), its answer arrived on the page: \(answer)")
         } else {
-            result("a tap on a sign-in button opens its window as a tab, and you are back when it is done", false, "the test page did not open")
+            result("a tap on a sign-in button opens its window, the window reports back, and you are on the page again", false, "the test page did not open")
         }
 
         // ---- the pretend purchase, confirmed by the real Face ID check ----
@@ -160,6 +161,7 @@ final class HiyaaUITests: XCTestCase {
         if let get = starts("Get Premium", wait: 10) {
             get.tap()
             if let buy = starts("Buy", wait: 10) {
+                sleep(2)                                     // the pay sheet takes its time coming up; a tap has to wait until it stands still
                 picture("ui-5-pay")
                 buy.tap()
                 let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

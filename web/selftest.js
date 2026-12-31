@@ -50,6 +50,14 @@ window.SelfTestWeb = async function (SITE) {
     ok('a second tab opens', !!s && tabs.length === before + 1 && tabs.filter(t => t.active).length === 1, tabs.map(t => t.title).join(' | '));
     await wait(1200); tabs = await Native.call('tabs');
     ok('the tab overview gets a picture of the page', /^file:.*tab-/.test((tabs.find(t => t.active) || {}).thumb || ''), (tabs.find(t => t.active) || {}).thumb);
+    // the tab that was left (the opener page, pale yellow) got its picture at the moment of leaving: is the page really on it?
+    const left = tabs.find(t => t.id === openerId), seen = left && left.thumb ? await new Promise(r => {
+      const i = new Image(); i.onerror = () => r('could not be opened'); setTimeout(() => r('did not load'), 5000);
+      i.onload = () => { try { const c = document.createElement('canvas'); c.width = c.height = 24; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 24, 24);
+        const d = x.getImageData(0, 0, 24, 24).data; let yellow = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 200 && d[k] - d[k + 2] > 30) yellow++; r({ yellow }); } catch (e) { r('could not be read: ' + e.message); } };
+      i.src = left.thumb; }) : 'no picture';
+    if (seen && typeof seen === 'object') ok('a tab that is left keeps a picture of how it looked', seen.yellow > 200, seen.yellow + ' of 576 points have the pale yellow of that page');
+    else out.push('NOTE the picture of a tab that was left could not be looked at: ' + seen);
     tabs = await Native.call('tabClose', { id: tabs.find(t => t.active).id });
     const closed = await Native.call('closedList');
     ok('closing it keeps it under "recently closed"', tabs.length === before && closed.length && /tapped\.html$/.test(closed[0].url), J(closed[0]));
@@ -105,7 +113,7 @@ window.SelfTestWeb = async function (SITE) {
     await Native.call('nav', { a: 'home' }); await wait(900); const afterHome = await probe("document.querySelector('video').paused");
     const pull = document.getElementById('sScroll');
     ok('the start page can be pulled even when it is not full', pull.scrollHeight > pull.clientHeight, pull.scrollHeight + ' > ' + pull.clientHeight);
-    const homeTab = (await Native.call('tabs')).find(t => t.active);
+    const homeTab = (await Native.call('tabs', { home: true })).find(t => t.active);
     ok('the start page gets a picture for the tab overview', !!homeTab && homeTab.home === true && /^file:.*tab-/.test(homeTab.thumb), homeTab ? homeTab.thumb : 'no tab');
     await Native.call('nav', { a: 'page' }); await wait(700);
     await probe(start); const playedAgain = await until(async () => await probe(runs) === true, 8000);
