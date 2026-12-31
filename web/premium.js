@@ -214,7 +214,8 @@
       setTimeout(r, 1500);
     });
     tv.muted = true;
-    try { await tv.play(); await up; } catch (e) {}
+    tv.play().catch(() => {});                             // not waited for: on a busy iPhone "it plays" can be reported seconds late, while it already plays
+    await up;
     tv.pause(); await once('pause', 300);
     if (clip === mine) { head = first > 0 && first < 1 ? first + 0.001 : 0; tv.currentTime = Math.max(a, head); await once('seeked', 1500); }
     if (clip === mine) tv.muted = false;
