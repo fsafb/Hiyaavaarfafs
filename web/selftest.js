@@ -186,17 +186,24 @@ window.SelfTestWeb = async function (SITE) {
     await save('a web page instead of a video is refused', { url: SITE + 'tapped.html' }, { fail: /page instead of the video/ });
     await save('a missing piece list is refused', { url: SITE + 'no/nothing.m3u8', pieces: true }, { fail: /server said no \(404\)/ });
     await save('a live stream is not saved', { url: SITE + 'no/live.m3u8', pieces: true }, { fail: /live stream/ });
-    // the trim screen with a video that was put together from pieces: its first picture has to be up, not a black screen
+    // the trim screen with a video that was put together from pieces: its first picture has to be up, not a black screen,
+    // and the video has to stand still there. Done twice, because it once went wrong only now and then.
     const piece = (await Native.call('list')).filter(v => /^web:test:/.test(v.source)).sort((x, y) => y.added - x.added)[0];
-    if (piece) {
-      const tv = document.getElementById('trimVideo'), shown = [];
-      const watch = (now, m) => { shown.push(Math.round(m.mediaTime * 1000) / 1000); tv.requestVideoFrameCallback(watch); };
+    for (let round = 1; piece && round <= 2; round++) {
+      const tv = document.getElementById('trimVideo'), shown = [], log = [], t0 = performance.now(), off = new AbortController();
+      ['loadedmetadata', 'play', 'playing', 'pause', 'seeking', 'seeked', 'waiting', 'ended', 'volumechange'].forEach(n =>
+        tv.addEventListener(n, () => log.push(Math.round(performance.now() - t0) + ' ' + n), { signal: off.signal }));
+      const watch = (now, m) => { if (off.signal.aborted) return; shown.push([Math.round(performance.now() - t0), Math.round(m.mediaTime * 1000) / 1000]); tv.requestVideoFrameCallback(watch); };
       Premium._test.grant(); Premium.trim(piece); if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback(watch);
-      await wait(4500);
-      const last = shown.length ? shown[shown.length - 1] : -1;
-      ok('the trim screen shows the first picture of a video made from pieces', tv.paused && shown.length > 0 && last < 0.05 && Math.abs(tv.currentTime - last) < 0.05,
-        piece.name + ': position ' + tv.currentTime.toFixed(3) + ' s, pictures put on screen at ' + (shown.slice(-5).join(', ') || 'none seen') + ', first picture noted at ' + Premium._test.head().toFixed(3));
-      document.getElementById('trimX').onclick(); Premium._test.clear(); await wait(500);
+      await until(async () => performance.now() - t0 > 1200 && !Premium._test.priming(), 8000);
+      const ready = Math.round(performance.now() - t0), before = shown.length;
+      await wait(1500);                                    // from here on nothing may move any more
+      const last = shown.length ? shown[shown.length - 1][1] : -1, still = shown.length - before;
+      ok('the trim screen shows the first picture of a video made from pieces and stands still there (' + round + ' of 2)',
+        tv.paused && !tv.muted && shown.length > 0 && last < 0.05 && tv.currentTime < 0.05 && still <= 1,
+        'ready after ' + ready + ' ms, position ' + tv.currentTime.toFixed(3) + ' s, last picture on screen ' + last + ', pictures that came afterwards ' + still + ', stopped again ' + Premium._test.restops() + ' times');
+      out.push('     what the video did (ms after opening): ' + log.join(', ') + ' | pictures: ' + shown.length + ' (' + shown.slice(0, 3).map(x => x.join(' ms: ')).join('; ') + ' … ' + shown.slice(-2).map(x => x.join(' ms: ')).join('; ') + ')');
+      off.abort(); document.getElementById('trimX').onclick(); Premium._test.clear(); await wait(700);
     }
     const stop = new Promise(r => { Native.on('download', d => { if (d.id === 'stopme' && d.state !== 'loading') r(d); }); setTimeout(() => r({ state: 'no answer' }), 15000); });
     await Native.call('download', { id: 'stopme', name: 'stop me', source: 'web:test:stop', referer: ref, url: SITE + 'ts/hi/index.m3u8', pieces: true });

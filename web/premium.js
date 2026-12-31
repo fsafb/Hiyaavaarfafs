@@ -178,7 +178,7 @@
 
   // ---------- trimming: cut the start and the end, save the rest as a new clip ----------
   const tv = $('trimVideo'), bar = $('trimBar');
-  let clip = null, a = 0, b = 0, dur = 0, grip = null, loop = 0, saving = false, hintTimer = null, priming = false, head = 0;
+  let clip = null, a = 0, b = 0, dur = 0, grip = null, loop = 0, saving = false, hintTimer = null, priming = false, head = 0, restops = 0;
   const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
   function paintTrim() {
     const pc = t => (dur ? t / dur * 100 : 0) + '%';
@@ -201,23 +201,30 @@
     UI.openPage('trimPage'); paintTrim(); cancelAnimationFrame(loop); loop = requestAnimationFrame(trimTick);
   }
   const once = (name, ms) => new Promise(r => { const t = setTimeout(done, ms); function done() { clearTimeout(t); tv.removeEventListener(name, done); r(); } tv.addEventListener(name, done); });
+  // The next picture the trim video puts on screen: resolves with its moment, or with -1 if none comes within "ms".
+  const picture = ms => new Promise(r => {
+    const t = setTimeout(() => r(-1), ms);
+    if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback((now, m) => { clearTimeout(t); r(m.mediaTime); });
+  });
+  const runs = async () => { const p1 = await picture(250); if (p1 < 0) return false; return await picture(250) > p1; };   // two pictures in a row, the second later: it is playing
   tv.addEventListener('loadedmetadata', async () => {
     dur = isFinite(tv.duration) ? tv.duration : 0; a = 0; b = dur; paintTrim();
     // Some iPhones show nothing of a video that has never played. A silent moment of playing brings up the picture;
     // then the video goes back to the start handle, and only after that the sound is switched on again.
     // In some videos the first picture is due a moment after the start; before it there is nothing to show.
     // The playing notes when the first picture came ("head"), and the preview never rests before that.
-    const mine = clip; priming = true; head = 0;
-    let first = -1;
-    const up = new Promise(r => {                          // resolves when the first picture is on screen
-      if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback((now, m) => { first = m.mediaTime; r(); }); else tv.addEventListener('timeupdate', r, { once: true });
-      setTimeout(r, 1500);
-    });
+    const mine = clip; priming = true; head = 0; restops = 0;
     tv.muted = true;
-    tv.play().catch(() => {});                             // not waited for: on a busy iPhone "it plays" can be reported seconds late, while it already plays
-    await up;
+    tv.play().catch(() => {});
+    // Stop only once the pictures really run (the first one, then a later one). A stop that comes right on the heels
+    // of the start can get lost on the iPhone: the video then runs on while it counts as stopped.
+    const first = await picture(1500);
+    for (let i = 0, now = first; i < 4 && clip === mine && first >= 0 && now <= first; i++) now = await picture(300);
     tv.pause(); await once('pause', 300);
-    if (clip === mine) { head = first > 0 && first < 1 ? first + 0.001 : 0; tv.currentTime = Math.max(a, head); await once('seeked', 1500); }
+    const rest = () => Math.max(a, head);
+    if (clip === mine) { head = first > 0 && first < 1 ? first + 0.001 : 0; tv.currentTime = rest(); await once('seeked', 1500); }
+    // And it is checked that it really stands still; if not, it is stopped again.
+    for (let i = 0; i < 4 && clip === mine && await runs(); i++) { restops++; tv.pause(); tv.currentTime = rest(); await once('seeked', 800); }
     if (clip === mine) tv.muted = false;
     priming = false;
   });
@@ -253,7 +260,7 @@
 
   Native.on('active', check);
   window.Premium = { active, need, open, trim, settingsRow, onChange: f => listeners.push(f), features: FEATURES,
-    _test: { head: () => head, clear: () => { Store.set('premium', null); clearTimeout(endTimer); changed(); },
+    _test: { head: () => head, priming: () => priming, restops: () => restops, clear: () => { Store.set('premium', null); clearTimeout(endTimer); changed(); },
       done: () => { mode = 'done'; draw(); confetti(); UI.openPage('premiumPage'); },
       grant: ms => { Store.set('premium', { until: now() + (ms || PLANS.week.ms), plan, card, bought: now() }); changed(); check(); }, check, get, until, state: () => mode, pay: paySheet, buy, getPremium, card: c => { card = c; }, plan: p => { plan = p; draw(); }, draw, trimState: () => ({ a, b, dur, saving, open: !!clip }) } };
   paintCrown(); check();
