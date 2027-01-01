@@ -106,21 +106,21 @@ final class HiyaaUITests: XCTestCase {
         result("the app's own Back button works over the website", thing("Test page", wait: 15) != nil)
 
         // ---- a long press on a picture offers "Save picture", and the picture arrives in the app ----
-        // It comes either in iOS's own menu or, where iOS brings none, in Hiyaa's small sheet; the line says which.
+        // Hiyaa's small sheet comes up; iOS's own menu is switched off for pictures.
         if let shown = thing("Test picture") {
             let where_ = "picture at \(Int(shown.frame.midX)),\(Int(shown.frame.midY)) of \(Int(app.frame.width))x\(Int(app.frame.height))"
             shown.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.3)
-            let asked = thing("iOS asked for a menu", wait: 1) != nil
-            if let save = starts("Save picture", wait: 6) {                // in Hiyaa's sheet the row also reads out its second line
+            if let save = starts("Save picture", wait: 6) {                // the row also reads out its second line
                 let own = thing("Open picture in a new tab", wait: 1) != nil
+                let theirs = app.buttons["Save to Photos"].exists                // iOS's own menu must not be there as well
                 picture("ui-1b-picture-menu")
                 save.tap()
-                result("a long press on a website's picture saves it", starts("Saved:", wait: 20) != nil,
-                       (own ? "offered by Hiyaa's sheet" : "offered in iOS's menu") + ", iOS asked for its menu: \(asked), " + where_)
+                result("a long press on a website's picture saves it", starts("Saved:", wait: 20) != nil && own && !theirs,
+                       "Hiyaa's sheet: \(own), iOS's own menu as well: \(theirs), " + where_)
                 picture("ui-1c-picture-saved")
             } else {
                 picture("ui-1b-picture-menu")
-                result("a long press on a website's picture saves it", false, "nothing offered \"Save picture\", iOS asked for its menu: \(asked), " + where_)
+                result("a long press on a website's picture saves it", false, "nothing offered \"Save picture\", " + where_)
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()      // close whatever menu did come
             }
             sleep(2)
@@ -130,11 +130,10 @@ final class HiyaaUITests: XCTestCase {
         // For the record only: does iOS bring its own menu for a long press on a link here?
         if let link = thing("Tap me", wait: 5) {
             link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.3)
-            let asked = thing("iOS asked for a menu", wait: 1) != nil
             let items = app.buttons.matching(NSPredicate(format: "label IN %@", ["Copy", "Copy Link", "Share…", "Open", "Open Link", "Add to Reading List", "Hide Preview"]))
             let shownMenu = items.firstMatch.waitForExistence(timeout: 3)
             picture("ui-1d-link-press")
-            result("(note) a long press on a link", true, "iOS menu shown: \(shownMenu), iOS asked the app: \(asked)")
+            result("(note) a long press on a link", true, "an iOS menu came up: \(shownMenu)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
             sleep(1)
             if shownMenu && items.firstMatch.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap(); sleep(1) }

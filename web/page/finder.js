@@ -42,12 +42,17 @@
     }
     return /^https?:/.test(src) ? src : '';
   }
-  // Also told: a finger that rests on a picture ("hold"). iOS takes the touch away when its own menu comes up, so then nothing is sent.
+  // Also told: a finger that rests on a picture ("hold"): the app then shows its sheet with "Save picture".
   var hold = null, held = null;
   function letGo() { clearTimeout(hold); hold = null; }
   document.addEventListener('touchstart', function (e) {   // told every time, also "none": the app must never keep an old picture
     var src = pictureAt(e.target), t = e.touches[0];
     var told = { touch: src, post: src ? home(e.target) : '', about: src ? facts(e.target) : {}, page: location.href, title: document.title };
+    if (src) {                                          // iOS's own long-press menu would come up as well (and know nothing of Hiyaa's list): not for this picture
+      var wrap = e.target.closest('a[href]');
+      told.link = wrap && /^https?:/.test(wrap.href) ? wrap.href : '';
+      [e.target, wrap].forEach(function (el) { if (el) el.style.setProperty('-webkit-touch-callout', 'none', 'important'); });
+    }
     webkit.messageHandlers.hiyaaPage.postMessage(told);
     letGo();
     if (!src || e.touches.length !== 1) return;

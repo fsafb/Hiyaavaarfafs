@@ -279,10 +279,11 @@
     UI.toast('Saving picture…');
     send(job);
   }
-  Native.on('savePicture', picture);
-  Native.on('holdPicture', async d => {                  // a finger rested on a picture and iOS showed no menu of its own
-    const what = await pick('Picture', [{ value: 'save', label: 'Save picture', small: 'Into Hiyaa, in the Pictures tab' }, { value: 'open', label: 'Open picture in a new tab' }]);
-    if (what === 'save') picture(d); else Native.call('tabOpen', { url: largest(d.src) });
+  Native.on('holdPicture', async d => {                  // a finger rested on a picture on a website
+    const rows = [{ value: 'save', label: 'Save picture', small: 'Into Hiyaa, in the Pictures tab' }, { value: 'open', label: 'Open picture in a new tab' }];
+    if (d.link) rows.push({ value: 'link', label: 'Open link in a new tab', small: d.link.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60) });
+    const what = await pick('Picture', rows);
+    if (what === 'save') picture(d); else Native.call('tabOpen', { url: what === 'link' ? d.link : largest(d.src) });
   });
   const send = j => Native.call('download', { id: j.id, url: j.url, name: j.name, source: j.source, referer: j.referer || '', pieces: !!j.pieces, audio: j.audio || '' });
 

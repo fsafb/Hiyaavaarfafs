@@ -36,6 +36,7 @@ targets:
             LSItemContentTypes: [public.movie]
         LSSupportsOpeningDocumentsInPlace: false
         ITSAppUsesNonExemptEncryption: false
+        NSPhotoLibraryAddUsageDescription: Hiyaa adds a picture or video to Photos only when you choose "Save to Photos" or "Save Video" yourself.
         NSFaceIDUsageDescription: Hiyaa uses Face ID to confirm your pretend Premium purchase. No money is involved.
         NSAppTransportSecurity:           # a browser has to be able to open plain http pages too
           NSAllowsArbitraryLoads: true
