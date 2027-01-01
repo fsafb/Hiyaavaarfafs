@@ -116,22 +116,27 @@
     $('xUrl').value = ''; say('ok', 'Download started', job.name);
     send(job);
   }
+  let drawn = null;
   function draw() {
     const list = [...jobs.values()];
     $('tabs').children[1].textContent = 'Downloading' + (list.length ? ' ' + list.length : ''); $('bDown').classList.toggle('dot', list.length > 0);
     $('dlList').hidden = !list.length; $('dlNone').hidden = !!list.length;
-    $('dlList').innerHTML = list.map(j => '<div class="dl' + (j.state === 'failed' ? ' bad' : '') + '"><div class="th2"></div><div class="g"><b></b><span class="m"><i style="width:' +
-      (j.parts ? j.part / j.parts * 100 : j.total ? Math.min(100, j.received / j.total * 100) : 0) + '%"></i></span><small></small></div>' +
+    // The rows are only built anew when a download comes, goes or fails. Progress arrives many times a second, and a
+    // Stop button that is replaced under the finger never gets its tap.
+    const shape = list.map(j => j.id + (j.state === 'failed' ? '!' : '')).join('|'), fresh = shape !== drawn;
+    drawn = shape;
+    if (fresh) $('dlList').innerHTML = list.map(j => '<div class="dl' + (j.state === 'failed' ? ' bad' : '') + '"><div class="th2"></div><div class="g"><b></b><span class="m"><i></i></span><small></small></div>' +
       (j.state === 'failed' ? '<button class="btn sm" data-a="retry">' + I('retry', 's') + 'Retry</button><button class="btn sm sq" data-a="drop" aria-label="Remove">' + I('x', 's') + '</button>'
                             : '<button class="btn sm sq" data-a="stop" aria-label="Stop">' + I('x', 's') + '</button>') + '</div>').join('');
     $('dlList').querySelectorAll('.dl').forEach((row, k) => {
       const j = list[k];
+      row.querySelector('.m i').style.width = (j.parts ? j.part / j.parts * 100 : j.total ? Math.min(100, j.received / j.total * 100) : 0) + '%';
       row.querySelector('b').textContent = j.name;
       if (/^https:\/\//.test(j.thumb)) row.querySelector('.th2').style.backgroundImage = 'url("' + encodeURI(j.thumb) + '")';
       row.querySelector('small').textContent = j.state === 'failed' ? 'Stopped · ' + j.reason
         : j.parts ? 'Part ' + j.part + ' of ' + j.parts + (j.received ? ' · ' + mb(j.received) : '')
         : j.received ? mb(j.received) + (j.total ? ' of ' + mb(j.total) : '') : 'Starting…';
-      row.querySelectorAll('button').forEach(b => b.onclick = () => {
+      if (fresh) row.querySelectorAll('button').forEach(b => b.onclick = () => {
         if (b.dataset.a === 'stop') Native.call('cancelDownload', { id: j.id });
         else if (b.dataset.a === 'drop') { jobs.delete(j.id); draw(); }
         else { j.state = 'loading'; j.received = 0; j.reason = ''; draw(); send(j); }
