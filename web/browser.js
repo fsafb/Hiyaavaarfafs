@@ -249,7 +249,9 @@
   let slow = 1;                                             // the build films the animation once in slow motion
   // The curve starts gently on purpose. The first moving picture can come a few frames late; with a fast start it had
   // by then covered a third of the way and seemed to jump, with this one it has hardly moved.
-  const fly = () => ({ duration: 440 * slow, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+  // Opening, the picture sets off a moment after the bar starts to fade ("wait"): the very first drawing of the whole
+  // overview is still on its way to the screen then, and a picture already moving would be seen to skip ahead.
+  const fly = wait => ({ duration: 440 * slow, delay: (wait || 0) * slow, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' });
   const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
   const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
   // The picture, ready to be drawn (nothing flies before that); null if there is none or it takes too long.
@@ -264,7 +266,8 @@
     c.style.height = box.height + 'px'; img.style.height = box.height + 'px'; c.appendChild(img); g.appendChild(c); document.body.appendChild(g);
     const big = { transform: 'translate(0px,0px) scale(1)' }, little = { transform: 'translate(' + (card.left - box.left) + 'px,' + (card.top - box.top) + 'px) scale(' + k + ')' };
     const whole = { height: box.height + 'px', borderRadius: '0px 0px 0px 0px' }, part = { height: cut + 'px', borderRadius: '0px 0px ' + round + 'px ' + round + 'px' };
-    return { g, moves: [g.animate(open ? [big, little] : [little, big], fly()), c.animate(open ? [whole, part] : [part, whole], fly())] };
+    const how = fly(open ? 70 : 0);
+    return { g, moves: [g.animate(open ? [big, little] : [little, big], how), c.animate(open ? [whole, part] : [part, whole], how)] };
   }
   // Everything that moves is first drawn once in its starting state and only then set in motion. That first drawing is the
   // costly one (the whole overview, the big picture). If the clock already ran during it, the start of the movement was
