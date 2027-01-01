@@ -126,6 +126,7 @@
         }, 120);
         return { ok: true };
       }
+      case 'pageLinks': return { links: window.__pageLinks || [] };
       case 'log': console.log('[log]', a.text); return { ok: true };
       default: return { error: 'unknown command ' + cmd };
     }

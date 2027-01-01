@@ -35,7 +35,10 @@
     if (!list.length && Array.isArray(json.media_extended)) list = json.media_extended.filter(m => m && (m.type === 'video' || m.type === 'gif'));
     const videos = list.map(m => ({ thumb: m.thumbnail_url || '', options: choices(m, +m.duration || (+m.duration_millis || 0) / 1000) })).filter(v => v.options.length);
     const author = (post.author && (post.author.screen_name || post.author.username)) || json.user_screen_name || '';
-    return { videos, author, text: String(post.text || json.text || ''), name: String(post.author && post.author.name || json.user_name || ''), date: +post.created_timestamp || +json.date_epoch || 0 };
+    let shots = (media.all || [].concat(media.photos || [])).filter(m => m && m.type === 'photo');
+    if (!shots.length && Array.isArray(json.media_extended)) shots = json.media_extended.filter(m => m && m.type === 'image');
+    const photos = shots.map(m => m.url).filter(u => /^https:\/\//.test(u || ''));
+    return { videos, photos, author, text: String(post.text || json.text || ''), name: String(post.author && post.author.name || json.user_name || ''), date: +post.created_timestamp || +json.date_epoch || 0 };
   }
   // The archive: for every X post something was saved from, who posted it, its words and its date. Kept by post number,
   // so a video saved with a pasted link ("x:123:0") and one saved on the page ("web:https://x.com/name/status/123") meet.
@@ -55,14 +58,14 @@
     const known = Store.get('posts', {})[p.key] || {}, user = known.user || p.user;
     return user ? { key: p.key, user, name: known.name || '', text: known.text || '', date: known.date || 0, url: 'https://x.com/' + user + '/status/' + p.key } : null;
   }
-  async function lookUp(post) {
+  async function lookUp(post, any) {                       // any: a post with pictures only is an answer too
     let last = new Error('network');
     for (const host of ['https://api.fxtwitter.com/', 'https://api.vxtwitter.com/']) {
       try {
         const r = await fetch(host + post.user + '/status/' + post.id, { headers: { Accept: 'application/json' }, referrerPolicy: 'no-referrer' });
         if (!r.ok) { if ([401, 403, 404].includes(r.status)) last = new Error('missing'); continue; }
         const res = collect(await r.json());
-        if (res.videos.length) return res;
+        if (res.videos.length || any && res.photos.length) return res;
         last = new Error('no video');
       } catch (e) {}                                             // try the next helper, keep the more telling reason
     }
@@ -174,7 +177,7 @@
   Native.on('download', d => {
     const j = jobs.get(d.id); if (!j) return;
     if (d.state === 'loading') { j.received = d.received; if (d.total > 0) j.total = d.total; if (d.parts) { j.parts = d.parts; j.part = d.part; } }
-    else if (d.state === 'done') { jobs.delete(j.id); UI.toast('Saved: ' + j.name); }
+    else if (d.state === 'done') { jobs.delete(j.id); if (!j.quiet) UI.toast('Saved: ' + j.name); }       // a whole page being saved reports once, at its end
     else if (d.state === 'cancelled') jobs.delete(j.id);
     else if (d.state === 'paused') { j.paused = true; j.fromStart = !!d.fromStart; }
     else { j.paused = false; j.state = 'failed'; j.reason = d.reason || 'something went wrong'; }
@@ -279,6 +282,37 @@
     UI.toast('Saving picture…');
     send(job);
   }
+  async function everything(links) {
+    const posts = [], met = new Set();
+    (links || []).forEach(l => { const p = parsePost(l); if (p && !met.has(p.id)) { met.add(p.id); posts.push(p); } });
+    if (!posts.length) { UI.toast('No posts found on this page. This works on X, for example on someone’s Media tab.'); return; }
+    const have = new Set([...(await Native.call('list') || []), ...jobs.values()].map(v => (postOf(v.source) || {}).key));
+    const fresh = posts.filter(p => !have.has(p.id)).slice(0, 40), old = posts.length - posts.filter(p => !have.has(p.id)).length;
+    if (!fresh.length) { UI.toast('Everything on this page is already saved. Scroll further for more.'); return; }
+    const n = k => k + (k === 1 ? ' post' : ' posts');
+    if (!await UI.confirm('Save ' + n(fresh.length) + '?', 'Videos in the best quality, pictures in full size.' + (old ? ' ' + n(old) + (old === 1 ? ' is' : ' are') + ' already saved.' : '') +
+      ' Only what the page has loaded so far: scroll further and tap again for more.', 'Save')) return;
+    let videos = 0, pictures = 0, empty = 0;
+    for (let k = 0; k < fresh.length; k++) {
+      const post = fresh[k];
+      UI.toast('Looking up post ' + (k + 1) + ' of ' + fresh.length + '…', null, 30000);
+      try {
+        const res = await lookUp(post, true), facts = { user: res.author || post.user, name: res.name, text: res.text, date: res.date };
+        res.videos.forEach((v, i) => {
+          const job = { id: 'd' + Date.now() + '-' + (++seq), name: nameFor(res, post, i, res.videos.length > 1), thumb: v.thumb, url: v.options[0].url, source: 'x:' + post.id + ':' + i, state: 'loading', received: 0, total: v.options[0].bytes || 0, reason: '', quiet: true };
+          jobs.set(job.id, job); note(job.source, facts); begin(job); videos++;
+        });
+        res.photos.forEach((u, i) => {
+          const job = { id: 'd' + Date.now() + '-' + (++seq), name: nameFor(res, post, i, res.photos.length > 1).replace(/ video( \(\d+\))?$/, ' picture$1'), thumb: u, url: largest(u), source: 'x:' + post.id + ':p' + i, state: 'loading', received: 0, total: 0, reason: '', pic: true, quiet: true };
+          jobs.set(job.id, job); note(job.source, facts); send(job); pictures++;
+        });
+        draw();
+      } catch (e) { empty++; }
+      await new Promise(r => setTimeout(r, 250));          // gently: the helper that reads posts is someone else's service
+    }
+    const parts = [videos ? videos + (videos === 1 ? ' video' : ' videos') : '', pictures ? pictures + (pictures === 1 ? ' picture' : ' pictures') : ''].filter(Boolean).join(' and ');
+    UI.toast((parts ? parts + ' on the way.' : 'Nothing to save in these posts.') + (empty ? ' ' + n(empty) + ' had nothing to save or could not be read.' : ''));
+  }
   Native.on('holdPicture', async d => {                  // a finger rested on a picture on a website
     const rows = [{ value: 'save', label: 'Save picture', small: 'Into Hiyaa, in the Pictures tab' }, { value: 'open', label: 'Open picture in a new tab' }];
     if (d.link) rows.push({ value: 'link', label: 'Open link in a new tab', small: d.link.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60) });
@@ -287,6 +321,6 @@
   });
   const send = j => Native.call('download', { id: j.id, url: j.url, name: j.name, source: j.source, referer: j.referer || '', pieces: !!j.pieces, audio: j.audio || '' });
 
-  window.Downloads = { get, paste, fromSite, which, about, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs, largest, picture, postOf, note } };
+  window.Downloads = { get, paste, fromSite, which, about, everything, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs, largest, picture, postOf, note } };
   if (window.Videos) Videos.refresh();                   // the list was drawn before this part was there: now the archives can show
 })();

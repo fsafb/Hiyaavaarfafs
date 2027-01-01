@@ -205,6 +205,12 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
             applyRules()
             active?.webView?.reload()
             reply(ok)
+        case "pageLinks":                                    // the addresses of the page's links that contain a given piece (its X posts, for "Save everything")
+            guard let wv = active?.webView, let part = args["part"] as? String, part.range(of: "^[A-Za-z0-9/_.-]{1,40}$", options: .regularExpression) != nil else { reply(["links": []]); break }
+            wv.evaluateJavaScript("JSON.stringify([].slice.call(document.querySelectorAll('a[href*=\"\(part)\"]')).map(function (a) { return a.href; }).slice(0, 2000))") { value, _ in
+                let found = (value as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String] ?? []
+                reply(["links": found])
+            }
         case "pageProbe":                                    // only for the automatic tests: ask the page in the current tab something
             guard CommandLine.arguments.contains("-uitest"), let wv = active?.webView else { reply(["value": NSNull()]); break }
             wv.evaluateJavaScript(args["js"] as? String ?? "") { value, _ in
