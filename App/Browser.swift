@@ -498,7 +498,13 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         guard let t = active else { return }
         switch action {
         case "back":
-            if let wv = t.webView, wv.canGoBack, !t.atHome { wv.goBack() } else { home(t) }
+            if let wv = t.webView, wv.canGoBack, !t.atHome {
+                wv.goBack()
+            } else if !t.atHome, let from = t.opener, tabs.contains(where: { $0 === from }) {
+                close(t)                                     // a tab that a page opened has nothing behind it: back leads to the tab it came from
+            } else {
+                home(t)
+            }
         case "forward":
             t.webView?.goForward()
         case "reload":

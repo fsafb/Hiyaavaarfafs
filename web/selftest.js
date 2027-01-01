@@ -45,6 +45,15 @@ window.SelfTestWeb = async function (SITE) {
     const told = await until(async () => { const x = await state(); return x.id === openerId && /^got: /.test(x.title) && (await Native.call('tabs')).length === before ? x : null; }, 12000);
     ok('the window can talk to its page, and when it closes itself you are back on that page', !!told, told ? told.title : J(await state()) + ', ' + (await Native.call('tabs')).length + ' tabs');
     ok('such a window leaves nothing in the history', !(await Native.call('history', { q: 'window.html' })).length);
+    // a page opened in a tab of its own (a link that opens a new tab): Back leads to the tab it came from, not to the start page
+    await Native.call('go', { text: SITE + 'page.html' }); s = await loaded('Hiyaa test page'); const fromId = s ? s.id : '';
+    const tabsBefore = (await Native.call('tabs')).length;
+    await probe("window.open('tapped.html'); 1");
+    const opened = await until(async () => { const x = await state(); return x.id !== fromId && x.title === 'Tapped' ? x : null; }, 12000);
+    await Native.call('nav', { a: 'back' });
+    const backTo = await until(async () => { const x = await state(); return x.id === fromId ? x : null; }, 8000);
+    ok('Back in a tab that a page opened returns to the tab it came from and closes the new one', !!opened && !!backTo && !backTo.home && backTo.title === 'Hiyaa test page' && (await Native.call('tabs')).length === tabsBefore,
+      (opened ? 'new tab opened' : 'no new tab') + ', then on: ' + J(await state()).slice(0, 160) + ', tabs ' + (await Native.call('tabs')).length + ' (before ' + tabsBefore + ')');
     await Native.call('tabOpen', { url: SITE + 'tapped.html' }); s = await loaded('Tapped');
     let tabs = await Native.call('tabs');
     ok('a second tab opens', !!s && tabs.length === before + 1 && tabs.filter(t => t.active).length === 1, tabs.map(t => t.title).join(' | '));
