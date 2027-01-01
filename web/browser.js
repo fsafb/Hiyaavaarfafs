@@ -275,15 +275,22 @@
     moves.forEach(a => a.play());
     await moves[0].finished.catch(() => {});
   }
-  // The bar over the overview, fading out or in. A strip in the page's colour goes with it and covers the part of the
-  // Tabs/Private switch that sticks out above the bar, so the switch is never seen cut in half.
+  // The bar over the overview, fading out or in. Under it lies a strip in the page's colour over the whole Tabs/Private
+  // switch: the switch sits half under the bar and half under the page picture, and whichever of the two moved away first
+  // left it cut in half. With the strip it comes and goes as a whole: when the overview opens only after the picture has
+  // cleared it, when a tab is chosen before the picture gets there.
   function lift(from, to) {
-    const bar = $('bbar'), lid = document.createElement('div'), top = bar.getBoundingClientRect().top, sw = $('tabsPage').querySelector('.tkind').getBoundingClientRect();
-    lid.className = 'lid'; Object.assign(lid.style, { top: Math.min(sw.top, top) + 'px', height: Math.max(0, top - sw.top) + 'px' });
-    document.body.appendChild(lid); bar.classList.add('lift');
-    const how = { duration: 240 * slow, easing: 'ease', fill: 'forwards' }, moves = [bar, lid].map(el => el.animate([{ opacity: from }, { opacity: to }], how));
+    const bar = $('bbar'), lid = document.createElement('div'), sw = $('tabsPage').querySelector('.tkind').getBoundingClientRect(), opening = from > to;
+    lid.className = 'lid'; Object.assign(lid.style, { top: sw.top + 'px', height: sw.height + 'px' });
+    bar.parentNode.insertBefore(lid, bar); bar.classList.add('lift');           // same layer as the lifted bar, but earlier in the page: the bar lies on top
+    const fade = [{ opacity: from }, { opacity: to }];
+    const moves = [bar.animate(fade, { duration: 240 * slow, easing: 'ease', fill: 'forwards' }),
+      lid.animate(fade, opening ? { duration: 180 * slow, delay: 220 * slow, easing: 'ease', fill: 'both' } : { duration: 240 * slow, easing: 'ease', fill: 'forwards' })];
     return { moves, drop: () => { moves[0].cancel(); bar.classList.remove('lift'); lid.remove(); } };
   }
+  // Pictures of the little windows that got ready while something was flying are shown afterwards: drawing them in
+  // the middle of the flight made it stumble.
+  const showPictures = () => $('tabGrid').querySelectorAll('img[data-ok]:not(.in)').forEach(i => i.classList.add('in'));
   async function openTabs() {
     if (flying) return; flying = true;
     try {
@@ -292,9 +299,10 @@
       tabList = await (pre && pre.home === tab.home && performance.now() - pre.at < 1500 ? pre.list : Native.call('tabs', { home: tab.home })) || [];   // "home": the start page is on screen right now, so a picture of it can be taken
       kind = tab.private ? 'p' : 'n'; $('tabSearch').value = '';
       drawTabs();
-      const t = tabList.find(x => x.active), others = [...$('tabGrid').querySelectorAll('.shot img')].slice(0, 8).map(i => i.decode ? i.decode().catch(() => {}) : null);
+      const t = tabList.find(x => x.active), others = [...$('tabGrid').querySelectorAll('.shot img')].slice(0, 8).map(i => i.ready);
       const img = t && t.thumb && !still() ? await picture(t.thumb) : null;
-      if (img) await within(Promise.all(others), 120);                     // the other windows' pictures too if they are quick, so nothing new has to be drawn while the picture flies
+      if (img) await within(Promise.all(others), 120);                     // the other windows' pictures too if they are quick; the slow ones come after the flight
+      showPictures();
       UI.openPage('tabsPage');
       const card = img && cardOf(t.id);
       if (!card) { page.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease' }); return; }
@@ -308,7 +316,7 @@
       const own = shot.querySelector('img');                               // the window's own picture stands, fully there, before the flying one goes
       if (own) { own.style.transition = 'none'; own.classList.add('in'); if (own.decode) await within(own.decode().catch(() => {}), 300); }
       await within(frames(2), 400); fl.g.remove(); bar.drop();
-    } finally { flying = false; }
+    } finally { flying = false; showPictures(); }
   }
   async function leaveTabs(id) {
     if (flying) return; flying = true;
@@ -335,7 +343,11 @@
       const t = shown[i];
       el.querySelector('i').textContent = t.home ? 'H' : letter(t.host || t.url); el.querySelector('.tt span').textContent = t.home ? 'Start page' : (t.title || t.host || t.url);
       const shot = el.querySelector('.shot'), blank = () => { shot.innerHTML = I(t.home ? 'home' : 'globe'); };
-      if (t.thumb) { const im = new Image(); im.alt = ''; im.decoding = 'async'; im.onerror = blank; im.onload = () => im.classList.add('in'); im.src = t.thumb; shot.appendChild(im); } else blank();
+      if (t.thumb) {
+        const im = new Image(); im.alt = ''; im.decoding = 'async'; im.onerror = blank; im.src = t.thumb; shot.appendChild(im);
+        // "ready": loaded and unpacked, so showing it costs nothing. While a picture is flying it waits (see showPictures).
+        im.ready = (im.decode ? im.decode() : new Promise((yes, no) => { im.onload = yes; im.addEventListener('error', no); })).then(() => { im.dataset.ok = '1'; if (!flying) im.classList.add('in'); }, () => {});
+      } else blank();
       el.onclick = async e => {
         if (e.target.closest('.tx')) { tabList = await Native.call('tabClose', { id: t.id }) || []; drawTabs(); return; }
         leaveTabs(t.id);
