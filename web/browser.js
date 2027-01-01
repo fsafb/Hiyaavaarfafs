@@ -247,11 +247,9 @@
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cardOf = id => [...$('tabGrid').children].find(c => c.dataset.id === id);
   let slow = 1;                                             // the build films the animation once in slow motion
-  // The curve starts gently on purpose. The first moving picture can come a few frames late; with a fast start it had
-  // by then covered a third of the way and seemed to jump, with this one it has hardly moved.
-  // Opening, the picture sets off a moment after the bar starts to fade ("wait"): the very first drawing of the whole
-  // overview is still on its way to the screen then, and a picture already moving would be seen to skip ahead.
-  const fly = wait => ({ duration: 440 * slow, delay: (wait || 0) * slow, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' });
+  // 0.3 s. The curve sets off quickly but not at full speed: the first moving picture can come a frame or two late,
+  // and with a flying start it had by then covered a third of the way and seemed to jump.
+  const fly = () => ({ duration: 300 * slow, easing: 'cubic-bezier(.3,.1,.2,1)', fill: 'both' });
   const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
   const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
   // The picture, ready to be drawn (nothing flies before that); null if there is none or it takes too long.
@@ -266,7 +264,7 @@
     c.style.height = box.height + 'px'; img.style.height = box.height + 'px'; c.appendChild(img); g.appendChild(c); document.body.appendChild(g);
     const big = { transform: 'translate(0px,0px) scale(1)' }, little = { transform: 'translate(' + (card.left - box.left) + 'px,' + (card.top - box.top) + 'px) scale(' + k + ')' };
     const whole = { height: box.height + 'px', borderRadius: '0px 0px 0px 0px' }, part = { height: cut + 'px', borderRadius: '0px 0px ' + round + 'px ' + round + 'px' };
-    const how = fly(open ? 70 : 0);
+    const how = fly();
     return { g, moves: [g.animate(open ? [big, little] : [little, big], how), c.animate(open ? [whole, part] : [part, whole], how)] };
   }
   // Everything that moves is first drawn once in its starting state and only then set in motion. That first drawing is the
@@ -287,8 +285,8 @@
     lid.className = 'lid'; Object.assign(lid.style, { top: sw.top + 'px', height: sw.height + 'px' });
     bar.parentNode.insertBefore(lid, bar); bar.classList.add('lift');           // same layer as the lifted bar, but earlier in the page: the bar lies on top
     const fade = [{ opacity: from }, { opacity: to }];
-    const moves = [bar.animate(fade, { duration: 240 * slow, easing: 'ease', fill: 'forwards' }),
-      lid.animate(fade, opening ? { duration: 180 * slow, delay: 220 * slow, easing: 'ease', fill: 'both' } : { duration: 120 * slow, easing: 'ease', fill: 'forwards' })];   // going, it is quicker than the bar: the switch dims evenly, not in two halves
+    const moves = [bar.animate(fade, { duration: 200 * slow, easing: 'ease', fill: 'forwards' }),
+      lid.animate(fade, opening ? { duration: 130 * slow, delay: 140 * slow, easing: 'ease', fill: 'both' } : { duration: 100 * slow, easing: 'ease', fill: 'forwards' })];   // going, it is quicker than the bar: the switch dims evenly, not in two halves
     return { moves, drop: () => { moves[0].cancel(); bar.classList.remove('lift'); lid.remove(); } };
   }
   // Pictures of the little windows that got ready while something was flying are shown afterwards: drawing them in
@@ -332,7 +330,7 @@
       const bar = lift(0, 1), fl = morph(img, pageRect(t.home), shot.getBoundingClientRect(), false);
       await run([...fl.moves, ...bar.moves]);
       UI.closePage('tabsPage', true); bar.drop();                          // the real page is underneath by now
-      await fl.g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease', fill: 'forwards' }).finished.catch(() => {});
+      await fl.g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease', fill: 'forwards' }).finished.catch(() => {});
       fl.g.remove();
     } finally { flying = false; }
   }

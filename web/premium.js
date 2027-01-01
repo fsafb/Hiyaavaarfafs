@@ -77,7 +77,7 @@
   }
   let confTimer = null;
   function confetti() {                                  // falls from the top through the whole screen, then it is gone
-    const colors = ['#f4a6c6', '#ffd36b', '#fff1d6'], rnd = (a, b) => a + Math.random() * (b - a);
+    const colors = ['#f896c3', '#ffd36b', '#fff1d6'], rnd = (a, b) => a + Math.random() * (b - a);
     $('premConf').innerHTML = Array.from({ length: 34 }, (_, i) => '<i style="left:' + rnd(3, 95).toFixed(1) + '%;background:' + colors[i % 3] + ';--x:' + Math.round(rnd(-60, 60)) + 'px;--r:' + Math.round(rnd(-540, 540)) + 'deg;--t:' + rnd(2.2, 3.6).toFixed(2) + 's;animation-delay:' + rnd(0, 0.7).toFixed(2) + 's"></i>').join('');
     clearTimeout(confTimer); confTimer = setTimeout(() => { $('premConf').innerHTML = ''; }, 4600);
   }
