@@ -113,9 +113,12 @@
   function start(r) {
     const job = { id: 'd' + Date.now() + '-' + (++seq), name: r.name, thumb: r.v.thumb, url: r.o.url, source: r.source, state: 'loading', received: 0, total: r.o.bytes || 0, reason: '' };
     jobs.set(job.id, job); draw();
-    $('xUrl').value = ''; say('ok', 'Download started', job.name);
-    send(job);
+    $('xUrl').value = ''; begin(job); say('ok', job.waiting ? 'Waiting for its turn' : 'Download started', job.name);
   }
+  // One video at a time: the next one starts when the running one is done, has failed, was stopped or is paused.
+  const running = but => [...jobs.values()].some(j => j !== but && j.state === 'loading' && !j.paused && !j.waiting && !j.pic);      // pictures are small: they neither wait nor hold anything up
+  function begin(j) { j.waiting = running(j); if (!j.waiting) send(j); draw(); }
+  function next() { const j = [...jobs.values()].find(j => j.waiting && j.state === 'loading'); if (j && !running(j)) { j.waiting = false; send(j); } }
   let drawn = null;
   function draw() {
     const list = [...jobs.values()];
@@ -123,11 +126,11 @@
     $('dlList').hidden = !list.length; $('dlNone').hidden = !!list.length;
     // The rows are only built anew when a download comes, goes or fails. Progress arrives many times a second, and a
     // Stop button that is replaced under the finger never gets its tap.
-    const shape = list.map(j => j.id + (j.state === 'failed' ? '!' : j.paused ? 'p' : '')).join('|'), fresh = shape !== drawn;
+    const shape = list.map(j => j.id + (j.state === 'failed' ? '!' : j.waiting ? 'w' : j.paused ? 'p' : '')).join('|'), fresh = shape !== drawn;
     drawn = shape;
     if (fresh) $('dlList').innerHTML = list.map(j => '<div class="dl' + (j.state === 'failed' ? ' bad' : '') + '"><div class="th2"></div><div class="g"><b></b><span class="m"><i></i></span><small></small></div>' +
       (j.state === 'failed' ? '<button class="btn sm" data-a="retry">' + I('retry', 's') + 'Retry</button><button class="btn sm sq" data-a="drop" aria-label="Remove">' + I('x', 's') + '</button>'
-                            : '<button class="btn sm sq" data-a="' + (j.paused ? 'resume' : 'pause') + '" aria-label="' + (j.paused ? 'Resume' : 'Pause') + '">' + I(j.paused ? 'play' : 'pause', 's') + '</button>' +
+                            : '<button class="btn sm sq" data-a="' + (j.waiting ? 'now' : j.paused ? 'resume' : 'pause') + '" aria-label="' + (j.waiting ? 'Start now' : j.paused ? 'Resume' : 'Pause') + '">' + I(j.waiting || j.paused ? 'play' : 'pause', 's') + '</button>' +
                               '<button class="btn sm sq" data-a="stop" aria-label="Stop">' + I('x', 's') + '</button>') + '</div>').join('');
     $('dlList').querySelectorAll('.dl').forEach((row, k) => {
       const j = list[k];
@@ -136,13 +139,16 @@
       if (/^https:\/\//.test(j.thumb)) row.querySelector('.th2').style.backgroundImage = 'url("' + encodeURI(j.thumb) + '")';
       const far = j.parts ? 'Part ' + j.part + ' of ' + j.parts + (j.received ? ' · ' + mb(j.received) : '') : j.received ? mb(j.received) + (j.total ? ' of ' + mb(j.total) : '') : '';
       row.querySelector('small').textContent = j.state === 'failed' ? 'Stopped · ' + j.reason
+        : j.waiting ? 'Waiting for its turn'
         : j.paused ? 'Paused' + (j.fromStart ? ' · will start again from the beginning' : far ? ' · ' + far : '') : far || 'Starting…';
       if (fresh) row.querySelectorAll('button').forEach(b => b.onclick = () => {
-        if (b.dataset.a === 'stop') Native.call('cancelDownload', { id: j.id });
+        if (b.dataset.a === 'stop' && j.waiting) { jobs.delete(j.id); draw(); }              // it never started: nothing to tell the iPhone
+        else if (b.dataset.a === 'stop') Native.call('cancelDownload', { id: j.id });
+        else if (b.dataset.a === 'now') { j.waiting = false; draw(); send(j); }
         else if (b.dataset.a === 'pause') Native.call('pauseDownload', { id: j.id });
         else if (b.dataset.a === 'resume') { j.paused = false; if (j.fromStart) { j.received = 0; j.fromStart = false; } draw(); Native.call('resumeDownload', { id: j.id }); }
         else if (b.dataset.a === 'drop') { jobs.delete(j.id); draw(); }
-        else { j.state = 'loading'; j.received = 0; j.reason = ''; draw(); send(j); }
+        else { j.state = 'loading'; j.received = 0; j.reason = ''; begin(j); }
       });
     });
   }
@@ -153,6 +159,7 @@
     else if (d.state === 'cancelled') jobs.delete(j.id);
     else if (d.state === 'paused') { j.paused = true; j.fromStart = !!d.fromStart; }
     else { j.paused = false; j.state = 'failed'; j.reason = d.reason || 'something went wrong'; }
+    if (d.state !== 'loading') next();
     draw();
   });
   draw();
@@ -236,9 +243,8 @@
       }
     }
     const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: '', url, source: 'web:' + (v.post || v.page || page.url), state: 'loading', received: 0, total: 0, reason: '', referer: v.page || page.url, pieces, audio };
-    jobs.set(job.id, job); draw();
-    UI.toast('Download started: ' + name);
-    send(job);
+    jobs.set(job.id, job); begin(job);
+    UI.toast((job.waiting ? 'Waiting for its turn: ' : 'Download started: ') + name);
   }
   // X hands out small copies of a picture; "orig" is the one as it was uploaded.
   function largest(u) {
@@ -249,7 +255,7 @@
   }
   function picture(d) {                                  // "Save picture" in the menu of a long press on a website
     const name = (d.title || 'Picture').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Picture';
-    const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: d.src, url: largest(d.src), source: 'web:' + (d.post || d.page), state: 'loading', received: 0, total: 0, reason: '', referer: d.page };
+    const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: d.src, url: largest(d.src), source: 'web:' + (d.post || d.page), state: 'loading', received: 0, total: 0, reason: '', referer: d.page, pic: true };
     jobs.set(job.id, job); draw();
     UI.toast('Saving picture…');
     send(job);
