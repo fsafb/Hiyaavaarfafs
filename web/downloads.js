@@ -261,6 +261,10 @@
     send(job);
   }
   Native.on('savePicture', picture);
+  Native.on('holdPicture', async d => {                  // a finger rested on a picture and iOS showed no menu of its own
+    const what = await pick('Picture', [{ value: 'save', label: 'Save picture', small: 'Into Hiyaa, in the Pictures tab' }, { value: 'open', label: 'Open picture in a new tab' }]);
+    if (what === 'save') picture(d); else Native.call('tabOpen', { url: largest(d.src) });
+  });
   const send = j => Native.call('download', { id: j.id, url: j.url, name: j.name, source: j.source, referer: j.referer || '', pieces: !!j.pieces, audio: j.audio || '' });
 
   window.Downloads = { get, paste, fromSite, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs, largest, picture } };

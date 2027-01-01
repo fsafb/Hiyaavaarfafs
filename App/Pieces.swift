@@ -388,23 +388,29 @@ final class PieceJob {
         guard reader.canAdd(output) else { return nil }
         reader.add(output)
         guard reader.startReading() else { return nil }
-        var last = -Double.infinity, lastLength = 0.0, usual = Double.infinity
+        var end = -Double.infinity, tail = 0.0, usual = Double.infinity      // tail: how long the very last sample claims to last
         var more = true
         while more {
             autoreleasepool {
                 guard let sample = output.copyNextSampleBuffer() else { more = false; return }
-                let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds, count = Double(CMSampleBufferGetNumSamples(sample))
-                guard at.isFinite, count > 0 else { return }
+                let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds, count = CMSampleBufferGetNumSamples(sample)
                 let length = CMSampleBufferGetDuration(sample).seconds
-                if length.isFinite, length > 0 {
-                    usual = min(usual, length / count)
-                    if at > last { lastLength = length }
-                } else if at > last { lastLength = 0 }
-                if at > last { last = at }
+                guard at.isFinite, count > 0, length.isFinite, length > 0 else { return }
+                // one handed-out bundle holds one picture or many bits of sound; each sample's own length is in its timing list
+                var listed: CMItemCount = 0
+                _ = CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &listed)
+                var timing = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: max(listed, 0))
+                if listed > 0 { _ = CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: listed, arrayToFill: &timing, entriesNeededOut: nil) }
+                let each = timing.map { $0.duration.seconds }.filter { $0.isFinite && $0 > 0 }
+                usual = min(usual, each.min() ?? length / Double(count))
+                if at + length > end {
+                    end = at + length
+                    tail = each.last ?? length / Double(count)
+                }
             }
         }
-        guard reader.status == .completed, last.isFinite else { return nil }
-        return last + (usual.isFinite ? min(lastLength, max(3 * usual, 0.1)) : 0)
+        guard reader.status == .completed, end.isFinite, usual.isFinite else { return nil }
+        return end - max(0, tail - max(3 * usual, 0.1))
     }
 
     /// The last step: one normal MP4 out of the picture file and, if there is one, the sound file. Nothing is re-encoded.

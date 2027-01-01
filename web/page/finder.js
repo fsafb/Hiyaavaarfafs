@@ -30,10 +30,25 @@
     }
     return /^https?:/.test(src) ? src : '';
   }
+  // Also told: a finger that rests on a picture ("hold"). iOS takes the touch away when its own menu comes up, so then nothing is sent.
+  var hold = null, held = null;
+  function letGo() { clearTimeout(hold); hold = null; }
   document.addEventListener('touchstart', function (e) {   // told every time, also "none": the app must never keep an old picture
-    var src = pictureAt(e.target);
-    webkit.messageHandlers.hiyaaPage.postMessage({ touch: src, post: src ? home(e.target) : '', page: location.href, title: document.title });
+    var src = pictureAt(e.target), t = e.touches[0];
+    var told = { touch: src, post: src ? home(e.target) : '', page: location.href, title: document.title };
+    webkit.messageHandlers.hiyaaPage.postMessage(told);
+    letGo();
+    if (!src || e.touches.length !== 1) return;
+    held = [t.clientX, t.clientY];
+    hold = setTimeout(function () { hold = null; told.hold = true; webkit.messageHandlers.hiyaaPage.postMessage(told); }, 650);
   }, { capture: true, passive: true });
+  document.addEventListener('touchmove', function (e) {
+    var t = e.touches[0];
+    if (hold && (!t || Math.abs(t.clientX - held[0]) + Math.abs(t.clientY - held[1]) > 10)) letGo();
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', letGo, true);
+  document.addEventListener('touchcancel', letGo, true);
+  document.addEventListener('scroll', letGo, true);
 
   function report(v) {
     var s = v.currentSrc || v.src || '';

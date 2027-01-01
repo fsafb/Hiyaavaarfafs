@@ -38,6 +38,7 @@ final class Tab {
 /// The bars and menus are drawn by the app's own pages (the "shell") on top; this class is told what to do through commands.
 final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewDelegate, WKScriptMessageHandler {
     private unowned let host: WebViewController
+    private var menuAsked = Date.distantPast                 // when iOS last asked for the menu of a long press
     private let container: UIView
     private var tabs: [Tab] = []
     private var active: Tab?
@@ -686,6 +687,8 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     /// A long press on a picture: iOS's own menu, with "Save picture" (into Hiyaa's private list) on top.
     func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
                  completionHandler: @escaping (UIContextMenuConfiguration?) -> Void) {
+        menuAsked = Date()
+        if CommandLine.arguments.contains("-uitest") { host.send("note", ["text": "iOS asked for a menu"]) }      // the finger tests read this
         guard let picture = tab(for: webView)?.touched, !picture.isEmpty else { completionHandler(nil); return }
         completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] suggested in
             let save = UIAction(title: "Save picture", image: UIImage(systemName: "square.and.arrow.down")) { _ in
@@ -743,6 +746,8 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         if let picture = body["touch"] as? String {          // a finger went down: on this picture, or (empty) on none
             t.touched = picture.hasPrefix("http") ? ["src": picture, "post": body["post"] as? String ?? "", "page": body["page"] as? String ?? "",
                                                      "title": body["title"] as? String ?? ""] : [:]
+            // the finger rested on it and iOS brought no menu of its own: the app shows its small sheet
+            if body["hold"] as? Bool == true, !t.touched.isEmpty, t === active, Date().timeIntervalSince(menuAsked) > 1.5 { host.send("holdPicture", t.touched) }
             return
         }
         if let part = body["drop"] as? String {              // that address turned out to be one quality of a video already in the list

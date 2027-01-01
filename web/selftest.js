@@ -173,7 +173,7 @@ window.SelfTestWeb = async function (SITE) {
       }
       // A video Hiyaa converted itself (TS pieces) has to begin with a picture. MP4 pieces are joined as the website made them.
       const starts = !want.own || (firstAt >= 0 && firstAt < 0.03);
-      ok(label, d.state === 'done' && !!got && (want.any || Math.abs(got.duration - want.d) < 0.35) && got.width === 320 && !!got.thumb && (tracks === '1' || tracks === '?') && starts,
+      ok(label, d.state === 'done' && !!got && (want.any || Math.abs(got.duration - want.d) < 0.35) && got.width === 320 && !!got.thumb && (tracks === '1' || tracks === '?') && starts && (!!want.lies || want.any || !/claimed/.test(d.how || '')),
         d.state + (d.reason ? ' (' + d.reason + ')' : '') + (got ? ': ' + got.duration.toFixed(2) + ' s, ' + got.width + 'x' + got.height + ', ' + got.size + ' bytes, picture ' + (got.thumb ? 'yes' : 'no') + ', sound tracks ' + tracks + ', ' + (d.rewritten ? 'normal MP4' : d.rewritten === false ? 'kept as joined pieces' : 'one file') + ', first picture at ' + (firstAt < 0 ? 'unknown' : firstAt.toFixed(3) + ' s') : ': not in the list') + (d.how ? ' [' + d.how + ']' : ''));
     };
     await save('saves a video file from a website', { url: SITE + 'clip.mp4' }, { d: 3 });
@@ -188,7 +188,7 @@ window.SelfTestWeb = async function (SITE) {
     for (const [dir, where] of [['liar-a', 'in their headers'], ['liar-b', 'as their whole length'], ['liar-c', 'with their last picture and sound']]) {
       const l = await Native.call('hlsInfo', { url: SITE + dir + '/master.m3u8', referer: ref });
       const args = { url: l.variants ? l.variants[0].url : '', audio: l.variants ? l.variants[0].audio : '', pieces: true };
-      await save('pieces that claim 18 s ' + where + ' are saved with the 6 s they hold', args, { d: 6 });
+      await save('pieces that claim 18 s ' + where + ' are saved with the 6 s they hold', args, { d: 6, lies: true });
       await save('the same pieces joined the old way, for comparison (' + dir + ')', Object.assign({ trust: true }, args), { any: true });
     }
     await save('saves TS pieces with the sound from its own list', { url: split.variants ? split.variants[0].url : '', audio: split.variants ? split.variants[0].audio : '', pieces: true }, { d: 6, own: true });
