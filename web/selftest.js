@@ -195,6 +195,33 @@ window.SelfTestWeb = async function (SITE) {
     await save('a web page instead of a video is refused', { url: SITE + 'tapped.html' }, { fail: /page instead of the video/ });
     await save('a missing piece list is refused', { url: SITE + 'no/nothing.m3u8', pieces: true }, { fail: /server said no \(404\)/ });
     await save('a live stream is not saved', { url: SITE + 'no/live.m3u8', pieces: true }, { fail: /live stream/ });
+    // ---- a website's video in Hiyaa's own player (no saving) ----
+    {
+      await Native.call('go', { text: SITE + 'page.html' }); await loaded('Hiyaa test page');
+      await until(async () => { const x = await state(); return x.videos && x.videos.length ? x : null; }, 12000);
+      const strip = await until(() => document.getElementById('bbar').classList.contains('has'), 5000);
+      ok("a page with a video offers Hiyaa's player above the toolbar", !!strip);
+      const pv = document.querySelector('#player video');
+      Browser.watch();
+      const played = await until(() => pv.currentTime > 0.5 && !pv.error, 15000);
+      pv.muted = false; await wait(800);
+      const loud = await Player._test.level();
+      ok("the website's video plays in Hiyaa's player, with its sound", !!played && Player.isOpen() && loud > 0,
+        'at ' + pv.currentTime.toFixed(2) + ' s, ' + pv.videoWidth + 'x' + pv.videoHeight + ', sound level ' + loud + (pv.error ? ', error ' + pv.error.code : ''));
+      Player.close(); await wait(700);
+      let refused = 0;
+      Player.open([{ id: 'web:own', name: 'kept to itself', src: SITE + 'own/clip.mp4', remote: true }], 0, { onFail: () => { refused++; } });
+      await until(() => refused > 0, 16000);
+      ok('a video the website keeps to its own page is refused, and the player closes again', refused === 1 && !Player.isOpen(), 'refused ' + refused + ' time(s)');
+      await wait(700);
+      let failed = 0;
+      Player.open([{ id: 'web:hls', name: 'in pieces', src: SITE + 'ts/hi/index.m3u8', remote: true }], 0, { onFail: () => { failed++; } });
+      await until(() => pv.currentTime > 0.5 || failed > 0, 16000);
+      ok("a website's video in pieces plays in Hiyaa's player too", !failed && pv.currentTime > 0.5, failed ? 'refused' : 'at ' + pv.currentTime.toFixed(2) + ' s, ' + pv.videoWidth + 'x' + pv.videoHeight);
+      if (Player.isOpen()) Player.close();
+      await wait(700);
+    }
+
     // ---- a picture ----
     {
       const id = 'pic1', source = 'web:test:' + id;

@@ -225,9 +225,9 @@
     });
   }
   const mins = d => d ? (d >= 3600 ? Math.floor(d / 3600) + ' h ' : '') + Math.max(1, Math.round(d % 3600 / 60)) + ' min' : '';
+  const which = videos => videos.length ? pick('Which video?', videos.map((x, i) => ({ value: x, label: 'Video ' + (i + 1) + (x.h ? ' · ' + Math.min(x.w, x.h) + 'p' : ''), small: [x.w && x.h ? x.w + '×' + x.h : '', mins(x.d)].filter(Boolean).join(' · '), pic: x }))) : Promise.resolve(null);
   async function fromSite(videos, page) {
-    if (!videos.length) return;
-    const v = await pick('Which video?', videos.map((x, i) => ({ value: x, label: 'Video ' + (i + 1) + (x.h ? ' · ' + Math.min(x.w, x.h) + 'p' : ''), small: [x.w && x.h ? x.w + '×' + x.h : '', mins(x.d)].filter(Boolean).join(' · '), pic: x })));
+    const v = await which(videos); if (!v) return;
     const name = (v.title || page.title || page.host || 'video').replace(/\s+/g, ' ').trim().slice(0, 60) || 'video';
     const pieces = /\.m3u8(\?|#|$)/i.test(v.src);
     let url = v.src, audio = '';
@@ -267,5 +267,5 @@
   });
   const send = j => Native.call('download', { id: j.id, url: j.url, name: j.name, source: j.source, referer: j.referer || '', pieces: !!j.pieces, audio: j.audio || '' });
 
-  window.Downloads = { get, paste, fromSite, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs, largest, picture } };
+  window.Downloads = { get, paste, fromSite, which, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs, largest, picture } };
 })();

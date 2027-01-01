@@ -244,6 +244,8 @@ html,body{background:transparent}
 /* shrinking: the pill gets small and sinks into the name, the buttons fade away under it */
 .bbar .addr{transform-origin:50% 100%;transition:transform .34s var(--out),opacity .2s ease}.bbar .brow{transition:transform .34s var(--out),opacity .18s ease}
 .bbar.small .addr{transform:translateY(8px) scale(.42);opacity:0}.bbar.small .brow{transform:translateY(-34px) scale(.8);opacity:0}
+.bbar .watch{display:none;align-items:center;justify-content:center;gap:7px;width:100%;height:36px;margin-bottom:6px;border-radius:18px;background:var(--abg);color:var(--accent);font-size:13.5px;font-weight:800}
+.bbar .watch .ic{width:14px;height:14px}.bbar.has .watch{display:flex}.bbar.has:not(.small) .full{height:156px}
 .bbar.small .full{height:0;padding-top:0;opacity:0;pointer-events:none}.bbar.small .mini{height:30px;opacity:1;transform:none}
 .addr{position:relative;overflow:hidden;height:46px;border-radius:23px;background:var(--card);display:flex;align-items:center;gap:8px;padding:0 5px 0 14px;font-weight:700;font-size:15px}
 .bbar .addr{background:#0c0809}                    /* in the bar the pill is a dark hollow */

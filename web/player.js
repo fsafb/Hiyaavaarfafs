@@ -95,12 +95,19 @@
     qi = (i + queue.length) % queue.length;
     const it = cur();
     zoom = 1; panX = panY = 0; bctx.clearRect(0, 0, 32, 32);
+    // A website's video only gets through the sound boost when its server says other pages may use it; asked for with this mark.
+    if (it.remote) video.crossOrigin = 'anonymous'; else video.removeAttribute('crossorigin');
+    $('pShare').hidden = $('pCut').hidden = it.remote; $('pSave').hidden = !it.remote;
+    clearTimeout(slowTimer); if (it.remote) slowTimer = setTimeout(() => { if (isOpen && cur() === it && video.readyState < 2) refused(); }, 12000);
     video.src = it.src; video.playbackRate = speed;
     $('pName').textContent = it.name;
     lastT = 0; paint(0); badges();
     video.play().catch(() => {});
-    save('last', it.id);
+    if (!it.remote) save('last', it.id);
   }
+  // A website that hands its video only to its own page: the player closes and the caller takes over.
+  let onFail = null, slowTimer = null;
+  function refused() { const f = onFail; onFail = null; clearTimeout(slowTimer); close(); if (f) f(); }
   const next = () => { if (queue.length > 1) { playItem(qi + 1); ptoast('Next  ' + (qi + 1) + '/' + queue.length); } else ptoast('No other video here'); };
   const prev = () => { if (queue.length > 1) { playItem(qi - 1); ptoast('Previous  ' + (qi + 1) + '/' + queue.length); } else ptoast('No other video here'); };
   video.addEventListener('ended', () => {
@@ -109,7 +116,8 @@
     else if (queue.length > 1 && !loopOne) playItem(qi + 1);
     else { video.currentTime = 0; video.play().catch(() => {}); }                         // a video opened on its own repeats
   });
-  video.addEventListener('error', () => { if (isOpen && video.getAttribute('src')) { show(true); ptoast('This file can\'t be played here.'); } });
+  video.addEventListener('error', () => { if (!isOpen || !video.getAttribute('src')) return; if (cur() && cur().remote) refused(); else { show(true); ptoast('This file can\'t be played here.'); } });
+  video.addEventListener('loadeddata', () => clearTimeout(slowTimer));
   function badges() {
     const q = $('queueBtn'), c = $('cpBtn'), it = cur();
     q.innerHTML = I('queue') + (queue.length > 1 && !loopOne ? '<i class="bd">' + queue.length + '</i>' : '');
@@ -279,6 +287,7 @@
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4], ROTS = ['auto', '90', '180', '270', '0'];
   $('pClose').onclick = () => close();
   $('pShare').onclick = () => { const it = cur(); if (it) Native.call('share', { ids: [it.id] }); };
+  $('pSave').innerHTML = I('down'); $('pSave').onclick = () => { const it = cur(); if (it && it.save) it.save(); };
   $('pCut').onclick = () => { const it = cur(); if (it && window.Premium) Premium.trim(it); };
   $('boostCrown').onclick = () => Premium.need('boost');
   $('bigPlay').onclick = () => { setupAudio(); video.paused ? video.play().catch(() => {}) : video.pause(); show(true); };
@@ -328,8 +337,9 @@
 
   // ---------- open and close ----------
   function open(items, index, opts) {
-    queue = items.map(it => ({ id: it.id, name: it.name, src: it.src, cp: [] }));
+    queue = items.map(it => ({ id: it.id, name: it.name, src: it.src, cp: [], remote: !!it.remote, save: it.save }));
     if (!queue.length) return;
+    onFail = opts && opts.onFail || null;
     loopOne = !!(opts && opts.loop);
     isOpen = true; locked = false; clean = false; speed = 1; video.playbackRate = 1; fingers.clear(); pinch = null; scrub = null; dragging = false; $('scrub').hidden = true; $('speedVal').textContent = 'Normal';
     $('player').classList.remove('clean'); $('unlock').hidden = true;
@@ -345,7 +355,7 @@
     requestAnimationFrame(tick);
   }
   function close() {
-    isOpen = false; clearTimeout(hideTimer); clearTimeout(holdTimer); clearTimeout(tapTimer); down = null; holding = false;
+    isOpen = false; clearTimeout(slowTimer); clearTimeout(hideTimer); clearTimeout(holdTimer); clearTimeout(tapTimer); down = null; holding = false;
     video.pause(); if (gain) gain.gain.value = 0;          // silent right away, also for sound that was already on its way
     Native.call('bars', { hidden: false });
     UI.closeSheets(); UI.showView('videos', () => { video.removeAttribute('src'); video.load(); });   // the last picture stays while it slides away

@@ -20,15 +20,17 @@
   // The iPhone side needs to know how much room the bars take and whether the website may be touched right now.
   const pages = ['videos', 'tabsPage', 'settingsPage', 'searchPage', 'premiumPage', 'trimPage'];
   const isOn = id => $(id).classList.contains('on');
+  let strip = false;                                       // the "Watch in Hiyaa's player" strip is up: the bar is a row taller
+  const barH = () => small ? 30 : strip ? 156 : 114;
   const safeBottom = () => parseFloat(getComputedStyle($('bbar')).paddingBottom) || 0;
   // The website's place on the screen: under the clock, above the bar. The start page also lies under the clock.
-  const pageRect = home => { const top = home ? 0 : $('stProbe').offsetHeight; return { left: 0, top, width: innerWidth, height: innerHeight - top - (small ? 30 : 114) - safeBottom() }; };
+  const pageRect = home => { const top = home ? 0 : $('stProbe').offsetHeight; return { left: 0, top, width: innerWidth, height: innerHeight - top - barH() - safeBottom() }; };
   function chrome() {
     const sb = safeBottom(), top = pageRect(tab.home).top;
     const full = pages.some(isOn) || isOn('player'), covered = full || UI.sheetOpen() || UI.menuOpen() || !$('intro').hidden;
-    document.documentElement.style.setProperty('--tb', (UI.sheetOpen() ? 6 : full ? 66 : small ? 30 : 114) + 'px');   // messages sit just above whatever is at the bottom
+    document.documentElement.style.setProperty('--tb', (UI.sheetOpen() ? 6 : full ? 66 : barH()) + 'px');   // messages sit just above whatever is at the bottom
     // quiet: the videos list, the player or the trim screen is up, so a video on the website underneath stops playing
-    Native.call('chrome', { top, mini: 30 + sb, bar: (small ? 30 : 114) + sb, pass: !tab.home && !tab.failed && !covered, quiet: isOn('videos') || isOn('player') || isOn('trimPage'), solid: [] });
+    Native.call('chrome', { top, mini: 30 + sb, bar: barH() + sb, pass: !tab.home && !tab.failed && !covered, quiet: isOn('videos') || isOn('player') || isOn('trimPage'), solid: [] });
   }
   let startTimer = null;
   UI.onLayers = () => { chrome(); clearTimeout(startTimer); startTimer = setTimeout(() => { if (tab.home) drawStart(); }, 150); };   // coming back to the start page: its cards may have changed
@@ -61,6 +63,8 @@
     const vids = tab.videos || [], best = vids.reduce((m, v) => Math.max(m, Math.min(v.w || 0, v.h || 0)), 0);
     // a video was found on this page: a download arrow shows in the address pill, nothing lies over the page
     $('addrGet').hidden = $('bMiniGet').hidden = tab.home || !vids.length || !!tab.failed;
+    const offer = !$('addrGet').hidden && on('watch', 'on');
+    if (offer !== strip) { strip = offer; $('bbar').classList.toggle('has', strip); chrome(); }
     $('addrGet').setAttribute('aria-label', vids.length > 1 ? 'Save one of the ' + vids.length + ' videos of this page' : 'Save the video of this page' + (best ? ', ' + best + 'p' : ''));
     if (tab.home) { if (small) setSmall(false); drawStart(); }
     chrome();
@@ -73,6 +77,14 @@
   $('bHome').onclick = () => Native.call('nav', { a: 'home' });
   $('bDown').onclick = () => { UI.openPage('videos'); if (Downloads.active()) UI.setTab('dl'); };
   $('addrGet').onclick = () => Downloads.fromSite(tab.videos || [], tab);
+  // A website's video in Hiyaa's own player, without saving it. Where the website refuses that, its own player goes full screen instead.
+  async function watch() {
+    const page = tab, v = await Downloads.which(tab.videos || []); if (!v) return;
+    const name = (v.title || page.title || page.host || 'video').replace(/\s+/g, ' ').trim().slice(0, 60) || 'video';
+    Player.open([{ id: 'web:' + v.src, name, src: v.src, remote: true, save: () => Downloads.fromSite([v], page) }], 0,
+      { onFail: () => { UI.toast('This website only plays its video on its own page. Opening it full screen there.'); Native.call('page', { a: 'fullscreen', src: v.src }); } });
+  }
+  $('bWatch').innerHTML = I('play', 's') + '<span>Watch in Hiyaa’s player</span>'; $('bWatch').onclick = watch;
   const go = text => { UI.closeSheets(); UI.closePage('searchPage'); UI.closePage('tabsPage'); UI.closePage('videos'); return Native.call('go', { text }); };
 
   // ---------- the search engine: its icon sits in the address pill, a tap on it changes the engine ----------
@@ -413,6 +425,7 @@
     let c = sec('Blocking');
     sw(c, 'Ad block', 'adblock', 'on', '', () => { rules(); draw(); });
     sw(c, 'Hide cookie banners', 'cookies', 'on', '', rules);
+    sw(c, 'Offer Hiyaa’s player', 'watch', 'on', 'A strip above the toolbar when a page has a video', () => draw());
     sw(c, 'Block pop-ups', 'popups', 'on');
     sw(c, 'Block jumps into other apps', 'appjumps', 'on');
     sw(c, 'Stop autoplay on websites', 'autoplay', 'off', 'For tabs you open from now on');
@@ -457,5 +470,5 @@
 
   // ---------- start ----------
   Native.call('tabState').then(st => { if (st && st.id) tab = st; draw(); });
-  window.Browser = { openTabs, openMenu, openSettings, openHistory, go, state: () => tab, _test: { setSmall, chrome, siteOf, pageRect, slow: k => { slow = k; }, flying: () => flying } };
+  window.Browser = { openTabs, openMenu, openSettings, openHistory, go, watch, state: () => tab, _test: { setSmall, chrome, siteOf, pageRect, slow: k => { slow = k; }, flying: () => flying } };
 })();

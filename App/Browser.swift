@@ -532,6 +532,14 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
             t.desktop.toggle()
             wv.customUserAgent = t.desktop ? Browser.desktopAgent : nil      // nil = the usual iPhone one
             wv.reloadFromOrigin()
+        case "fullscreen":                                   // the page's own video (the one that plays, else the biggest) in the iPhone's player
+            wv.evaluateJavaScript("""
+                (function () {
+                  var all = [].slice.call(document.querySelectorAll('video')).sort(function (a, b) { return b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight; });
+                  var v = all.filter(function (x) { return !x.paused; })[0] || all[0];
+                  if (v && v.webkitEnterFullscreen) { try { v.play(); } catch (e) {} v.webkitEnterFullscreen(); }
+                })()
+                """)
         case "find":
             wv.findInteraction?.presentFindNavigator(showingReplace: false)
         case "share":

@@ -12,6 +12,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split('?')[0].split('#')[0]
         slow = path.startswith('/slow/')                 # the same files, handed out in eight sips over a good second: time to pause a download
         if slow: path = path[5:]
+        own = path.startswith('/own/')                   # the same files, but only for the page itself (no permission for other pages)
+        if own: path = path[4:]
         file = os.path.abspath(os.path.join(ROOT, path.lstrip('/') or 'index.html'))
         if not file.startswith(ROOT) or not os.path.isfile(file):
             self.send_response(404); self.send_header('Content-Type', 'text/html'); self.end_headers(); self.wfile.write(b'<html><body>not here</body></html>'); return
@@ -20,7 +22,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m: a = int(m[1]); b = min(int(m[2]), size - 1) if m[2] else size - 1
         self.send_response(206 if m else 200)
         self.send_header('Content-Type', TYPES.get(os.path.splitext(file)[1], 'application/octet-stream'))
-        self.send_header('Accept-Ranges', 'bytes'); self.send_header('ETag', '"%d-%d"' % (size, os.path.getmtime(file))); self.send_header('Content-Length', str(b - a + 1)); self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Accept-Ranges', 'bytes'); self.send_header('ETag', '"%d-%d"' % (size, os.path.getmtime(file))); self.send_header('Content-Length', str(b - a + 1))
+        if not own: self.send_header('Access-Control-Allow-Origin', '*')
         if m: self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, size))
         self.end_headers()
         with open(file, 'rb') as f:
