@@ -189,6 +189,13 @@
     cell('mask', 'Private tab', () => { UI.closeSheets(); Native.call('tabOpen', { private: true }); });
     cell('gear', 'Settings', () => { UI.closeSheets(); openSettings(); });
     row(list, 'home', 'Add to start page', '', () => { UI.closeSheets(); let o = tab.url; try { o = new URL(tab.url).origin; } catch (e) {} pin(o, nameOf(tab.host)); }).disabled = !web;
+    const marked = marks().some(m => m.url === tab.url);
+    row(list, 'star', marked ? 'Remove bookmark' : 'Add bookmark', '', () => {
+      UI.closeSheets();
+      saveMarks(marked ? marks().filter(m => m.url !== tab.url) : [{ url: tab.url, title: tab.title || short(tab.url), time: Date.now() / 1000 }].concat(marks()));
+      UI.toast(marked ? 'Bookmark removed' : 'Bookmark added');
+    }).disabled = !web;
+    row(list, 'flag', 'Bookmarks', '', () => openHistory('b'));
     row(list, 'doc', 'Save as PDF', '', act('pdf')).disabled = !web;
     row(list, 'trash', 'Clear history', '', clearHistory, 'red');
     UI.openSheet('menuSheet');
@@ -214,22 +221,39 @@
     if (m < 1) return 'just now'; if (m < 60) return m + ' min ago'; if (m < 1440) return Math.floor(m / 60) + ' h ago';
     return new Date(ts * 1000).toLocaleDateString('en', { day: 'numeric', month: 'short' });
   }
+  // Bookmarks: pages kept by hand, newest first. They share the History sheet (the switch on top) and are never cleared with it.
+  const marks = () => Store.get('bookmarks', []), saveMarks = list => Store.set('bookmarks', list);
+  let histKind = 'h';                                      // 'h' history, 'b' bookmarks
   // A sheet over the lower 70% of the screen; the page you were on stays visible above it.
   async function drawHistory() {
-    const items = await Native.call('history', { limit: 300 }) || [], list = $('histList');
-    list.innerHTML = ''; list.hidden = !items.length; $('histNone').hidden = !!items.length; $('histClear').hidden = !items.length;
+    const saved = histKind === 'b', items = saved ? marks() : await Native.call('history', { limit: 300 }) || [], list = $('histList');
+    list.innerHTML = ''; list.hidden = !items.length; $('histNone').hidden = !!items.length; $('histClear').hidden = saved || !items.length;
+    $('histNone').textContent = saved ? 'No bookmarks yet. Open the menu on a page and tap “Add bookmark”.' : 'Nothing here yet. Pages you visit show up in this list.';
+    $('histKind').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === histKind));
     items.forEach(h => {
       let site = ''; try { site = new URL(h.url).hostname.replace(/^www\./, ''); } catch (e) {}       // the icons are kept under the plain site name
       const el = document.createElement('div'), src = iconOf(site); el.className = 'opt hrow'; el.setAttribute('role', 'button'); el.tabIndex = 0;
       el.innerHTML = '<em class="fav">' + I('globe') + (src ? '<img alt="" src="' + src + '">' : '') + '</em><span class="g"><span></span><small></small></span><button class="more" aria-label="More">' + I('more') + '</button>';
-      el.querySelector('.g span').textContent = h.title || short(h.url); el.querySelector('small').textContent = short(h.url) + ' · ' + ago(h.time);
+      el.querySelector('.g span').textContent = h.title || short(h.url); el.querySelector('small').textContent = short(h.url) + (saved ? '' : ' · ' + ago(h.time));
       const img = el.querySelector('img'); if (img) img.onerror = () => img.remove();          // no icon fetched for this site (yet): the globe stays
       el.onclick = e => { const more = e.target.closest('.more'); if (more) historyMenu(more, h); else go(h.url); };
       list.appendChild(el);
     });
   }
-  async function openHistory() { await drawHistory(); UI.openSheet('historySheet'); }
+  async function openHistory(kind) { histKind = kind === 'b' ? 'b' : 'h'; await drawHistory(); UI.openSheet('historySheet'); }
+  $('histKind').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { histKind = b.dataset.k; drawHistory(); } });
   function historyMenu(anchor, h) {
+    if (histKind === 'b') return UI.menu(anchor, [
+      { label: 'Open in new tab', icon: 'plus', tap: () => { UI.closeSheets(); Native.call('tabOpen', { url: h.url }); } },
+      { label: 'Open in private tab', icon: 'mask', tap: () => { UI.closeSheets(); Native.call('tabOpen', { url: h.url, private: true }); } },
+      { label: 'Rename', icon: 'pen', tap: async () => {
+        const name = await UI.ask('Rename bookmark', h.title, 'Save');
+        if (name) saveMarks(marks().map(m => m.url === h.url ? Object.assign({}, m, { title: name }) : m));
+        openHistory('b');                                  // asking closed the sheet
+      } },
+      { label: 'Share link', icon: 'share', tap: () => Native.call('shareLink', { url: h.url }) },
+      { label: 'Delete', icon: 'trash', red: true, tap: () => { saveMarks(marks().filter(m => m.url !== h.url)); drawHistory(); } }
+    ]);
     UI.menu(anchor, [
       { label: 'Open in new tab', icon: 'plus', tap: () => { UI.closeSheets(); Native.call('tabOpen', { url: h.url }); } },
       { label: 'Open in background tab', icon: 'tabs', tap: async () => { await Native.call('tabOpen', { url: h.url, background: true }); UI.toast('Opened in a background tab'); } },
