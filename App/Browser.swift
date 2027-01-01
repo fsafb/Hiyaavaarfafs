@@ -753,7 +753,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         guard let t = tab(for: message.webView), let body = message.body as? [String: Any] else { return }
         if let picture = body["touch"] as? String {          // a finger went down: on this picture, or (empty) on none
             t.touched = picture.hasPrefix("http") ? ["src": picture, "post": body["post"] as? String ?? "", "page": body["page"] as? String ?? "",
-                                                     "title": body["title"] as? String ?? ""] : [:]
+                                                     "title": body["title"] as? String ?? "", "about": body["about"] as? [String: Any] ?? [:]] : [:]
             // the finger rested on it and iOS brought no menu of its own: the app shows its small sheet
             if body["hold"] as? Bool == true, !t.touched.isEmpty, t === active, Date().timeIntervalSince(menuAsked) > 1.5 { host.send("holdPicture", t.touched) }
             return
@@ -766,7 +766,8 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         guard let src = body["src"] as? String, src.hasPrefix("http") else { return }
         let entry: [String: Any] = ["src": src, "w": body["w"] as? Int ?? 0, "h": body["h"] as? Int ?? 0, "d": body["d"] as? Double ?? 0,
                                     "page": body["page"] as? String ?? "", "title": body["title"] as? String ?? "",
-                                    "poster": body["poster"] as? String ?? "", "post": body["post"] as? String ?? ""]
+                                    "poster": body["poster"] as? String ?? "", "post": body["post"] as? String ?? "",
+                                    "about": body["about"] as? [String: Any] ?? [:]]
         if let i = t.videos.firstIndex(where: { $0["src"] as? String == src }) {
             guard body["h"] as? Int ?? 0 > 0 else { return }         // the second report of a video carries its size and length
             t.videos[i] = entry

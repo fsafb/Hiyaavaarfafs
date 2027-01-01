@@ -105,6 +105,10 @@
       <span class="g"><b id="trashText"></b><small>Deleted videos and pictures stay for 30 days. Tap to look inside.</small></span>
       <span class="chevs" id="trashChev"></span>
     </button>
+    <button class="card catch" id="arch" hidden>
+      <span class="g"><b id="archText"></b><small>What you saved from an X account, post by post.</small></span>
+      <span class="chevs" id="archChev"></span>
+    </button>
     <div class="folds" id="folders" hidden></div>
     <div class="vgrid" id="grid"></div>
     <p class="none" id="folderEmpty" hidden>This folder is empty. Add a video, or move one here from its three-dots menu.</p>
@@ -137,6 +141,13 @@
     <button class="btn" id="moveBtn"></button>
     <button class="btn red" id="deleteBtn"></button>
   </div>
+</main>
+
+<!-- ============ Archive of one X account: a plain black feed, on purpose not in Hiyaa's look ============ -->
+<main id="archivePage" class="page">
+  <header class="hd"><div class="row ttl"><button class="btn sq" data-back="archivePage" aria-label="Back"></button><div class="an"><h1 id="archName"></h1><small id="archSub"></small></div></div><button id="archProfile">Show profile</button></header>
+  <div class="scroll" id="archFeed"></div>
+  <p class="none" id="archNone" hidden>Nothing saved from this account any more.</p>
 </main>
 
 <!-- ============ Player ============ -->

@@ -5,18 +5,30 @@
   var seen = {}, timer = null, lists = {}, parts = {}, queue = [], busy = false, sent = 0;
   // The post a video sits in: on X and other feeds each post is an <article>, and its date is the link to the post.
   // For a hidden address nobody says which video it is: the one that plays, or else the first one on the screen.
-  function home(v) {                                    // v: a video or any other part of the post; nothing: see above
+  function meant(v) {                                   // v: a video or any other part of the post; nothing: see above
     var all = v ? [] : document.querySelectorAll('video'), i, r;
     for (i = 0; i < all.length && !v; i++) if (!all[i].paused) v = all[i];
     for (i = 0; i < all.length && !v; i++) { r = all[i].getBoundingClientRect(); if (r.height > 0 && r.bottom > 0 && r.top < innerHeight) v = all[i]; }
+    return v || null;
+  }
+  function home(v) {
+    v = meant(v);
     var a = v && v.closest('article'), t = a && a.querySelector('a[href] time'), l = t && t.closest('a');
     return l && /^https?:/.test(l.href) ? l.href : '';
+  }
+  // Who posted it, the words and the date, as far as the post's box shows them (X's own marks first, then the usual ones).
+  function facts(el) {
+    el = meant(el);
+    var a = el && el.closest && el.closest('article'); if (!a) return {};
+    var one = function (q) { var e = a.querySelector(q); return e ? (e.innerText || e.textContent || '').trim() : ''; };
+    var t = a.querySelector('a[href] time[datetime], time[datetime]'), when = t ? Date.parse(t.getAttribute('datetime')) / 1000 : 0;
+    return { name: one('[data-testid="User-Name"]').split('\n')[0].split(/\s@/)[0].slice(0, 80), text: one('[data-testid="tweetText"]').slice(0, 2000), date: when > 0 ? when : 0 };
   }
   function post(src, v) {
     if (!/^https?:/.test(src) || seen[src]) return;
     seen[src] = 1; sent++;
     var d = v && isFinite(v.duration) ? v.duration : 0;
-    webkit.messageHandlers.hiyaaPage.postMessage({ src: src, w: v && v.videoWidth || 0, h: v && v.videoHeight || 0, d: d, page: location.href, post: home(v), title: document.title, poster: v && v.poster || '' });
+    webkit.messageHandlers.hiyaaPage.postMessage({ src: src, w: v && v.videoWidth || 0, h: v && v.videoHeight || 0, d: d, page: location.href, post: home(v), about: facts(v), title: document.title, poster: v && v.poster || '' });
   }
   // The picture a finger rests on, for "Save picture" in the menu of a long press: the <img> itself, the one inside the
   // link or frame that was touched, or a picture painted as a background. Small ones (icons, faces in a row) don't count.
@@ -35,7 +47,7 @@
   function letGo() { clearTimeout(hold); hold = null; }
   document.addEventListener('touchstart', function (e) {   // told every time, also "none": the app must never keep an old picture
     var src = pictureAt(e.target), t = e.touches[0];
-    var told = { touch: src, post: src ? home(e.target) : '', page: location.href, title: document.title };
+    var told = { touch: src, post: src ? home(e.target) : '', about: src ? facts(e.target) : {}, page: location.href, title: document.title };
     webkit.messageHandlers.hiyaaPage.postMessage(told);
     letGo();
     if (!src || e.touches.length !== 1) return;

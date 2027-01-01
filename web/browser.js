@@ -18,7 +18,7 @@
 
   // ---------- where the website shows ----------
   // The iPhone side needs to know how much room the bars take and whether the website may be touched right now.
-  const pages = ['videos', 'tabsPage', 'settingsPage', 'searchPage', 'premiumPage', 'trimPage'];
+  const pages = ['videos', 'archivePage', 'tabsPage', 'settingsPage', 'searchPage', 'premiumPage', 'trimPage'];
   const isOn = id => $(id).classList.contains('on');
   let strip = false;                                       // the "Watch in Hiyaa's player" strip is up: the bar is a row taller
   const barH = () => small ? 30 : strip ? 156 : 114;
@@ -101,7 +101,7 @@
       tap: () => { Store.set('engine', k); paintEngine(); } })), true);
   }
   $('engBtn').onclick = pickEngine; $('engBtn2').onclick = pickEngine; paintEngine();
-  UI.openUrl = async url => { await Native.call('tabOpen', { url }); UI.closePage('videos'); UI.closePage('settingsPage'); };
+  UI.openUrl = async url => { await Native.call('tabOpen', { url }); UI.closePage('videos'); UI.closePage('archivePage'); UI.closePage('settingsPage'); };
 
   // ---------- search: typing happens at the top of the screen ----------
   let searchTimer = null;

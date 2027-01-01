@@ -35,7 +35,25 @@
     if (!list.length && Array.isArray(json.media_extended)) list = json.media_extended.filter(m => m && (m.type === 'video' || m.type === 'gif'));
     const videos = list.map(m => ({ thumb: m.thumbnail_url || '', options: choices(m, +m.duration || (+m.duration_millis || 0) / 1000) })).filter(v => v.options.length);
     const author = (post.author && (post.author.screen_name || post.author.username)) || json.user_screen_name || '';
-    return { videos, author, text: String(post.text || json.text || '') };
+    return { videos, author, text: String(post.text || json.text || ''), name: String(post.author && post.author.name || json.user_name || ''), date: +post.created_timestamp || +json.date_epoch || 0 };
+  }
+  // The archive: for every X post something was saved from, who posted it, its words and its date. Kept by post number,
+  // so a video saved with a pasted link ("x:123:0") and one saved on the page ("web:https://x.com/name/status/123") meet.
+  function postOf(source) {
+    let m = /^x:(\d+):/.exec(source || ''); if (m) return { key: m[1], user: '' };
+    m = /^web:https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,20})\/status\/(\d+)/.exec(source || '');
+    return m ? { key: m[2], user: m[1] } : null;
+  }
+  function note(source, facts) {                          // facts: { user, name, text, date } as far as known
+    const p = postOf(source); if (!p) return;
+    const all = Store.get('posts', {}), old = all[p.key] || {}, f = facts || {};
+    all[p.key] = { user: f.user || p.user || old.user || '', name: f.name || old.name || '', text: f.text || old.text || '', date: +f.date || old.date || 0, saved: old.saved || Date.now() / 1000 };
+    if (all[p.key].user) Store.set('posts', all);        // without a name there is no archive to file it under
+  }
+  function about(v) {                                    // for one saved video or picture: its post as the archive knows it, or null
+    const p = postOf(v && v.source); if (!p) return null;
+    const known = Store.get('posts', {})[p.key] || {}, user = known.user || p.user;
+    return user ? { key: p.key, user, name: known.name || '', text: known.text || '', date: known.date || 0, url: 'https://x.com/' + user + '/status/' + p.key } : null;
   }
   async function lookUp(post) {
     let last = new Error('network');
@@ -77,6 +95,7 @@
       res.videos.forEach((v, i) => v.options.forEach(o => rows.push({ o, v, i, source: 'x:' + post.id + ':' + i, name: nameFor(res, post, i, res.videos.length > 1) })));
       const anySaved = rows.some(r => saved.has(r.source) || [...jobs.values()].some(j => j.source === r.source));
       say('', '');
+      rows.forEach(r => { r.facts = { user: res.author || post.user, name: res.name, text: res.text, date: res.date }; });
       if (rows.length === 1 && !anySaved) start(rows[0]);
       else {
         $('qWarn').hidden = !anySaved;
@@ -112,7 +131,7 @@
   let seq = 0;
   function start(r) {
     const job = { id: 'd' + Date.now() + '-' + (++seq), name: r.name, thumb: r.v.thumb, url: r.o.url, source: r.source, state: 'loading', received: 0, total: r.o.bytes || 0, reason: '' };
-    jobs.set(job.id, job); draw();
+    jobs.set(job.id, job); draw(); note(job.source, r.facts);
     $('xUrl').value = ''; begin(job); say('ok', job.waiting ? 'Waiting for its turn' : 'Download started', job.name);
   }
   // One video at a time: the next one starts when the running one is done, has failed, was stopped or is paused.
@@ -243,7 +262,7 @@
       }
     }
     const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: '', url, source: 'web:' + (v.post || v.page || page.url), state: 'loading', received: 0, total: 0, reason: '', referer: v.page || page.url, pieces, audio };
-    jobs.set(job.id, job); begin(job);
+    jobs.set(job.id, job); note(job.source, v.about); begin(job);
     UI.toast((job.waiting ? 'Waiting for its turn: ' : 'Download started: ') + name);
   }
   // X hands out small copies of a picture; "orig" is the one as it was uploaded.
@@ -256,7 +275,7 @@
   function picture(d) {                                  // "Save picture" in the menu of a long press on a website
     const name = (d.title || 'Picture').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Picture';
     const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: d.src, url: largest(d.src), source: 'web:' + (d.post || d.page), state: 'loading', received: 0, total: 0, reason: '', referer: d.page, pic: true };
-    jobs.set(job.id, job); draw();
+    jobs.set(job.id, job); note(job.source, d.about); draw();
     UI.toast('Saving picture…');
     send(job);
   }
@@ -267,5 +286,6 @@
   });
   const send = j => Native.call('download', { id: j.id, url: j.url, name: j.name, source: j.source, referer: j.referer || '', pieces: !!j.pieces, audio: j.audio || '' });
 
-  window.Downloads = { get, paste, fromSite, which, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs, largest, picture } };
+  window.Downloads = { get, paste, fromSite, which, about, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs, largest, picture, postOf, note } };
+  if (window.Videos) Videos.refresh();                   // the list was drawn before this part was there: now the archives can show
 })();

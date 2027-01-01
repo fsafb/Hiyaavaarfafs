@@ -78,6 +78,8 @@
     const st = await Native.call('storage');
     if (st && st.used != null) { $('storText').textContent = size(st.used) + ' used'; $('storBar').style.width = Math.max(2, st.used / (st.used + st.free) * 100) + '%'; }
     const tn = st && st.trashCount || 0;
+    const accs = accounts().length; $('arch').hidden = !accs || folder !== ''; $('archText').textContent = 'Archives: ' + accs + (accs === 1 ? ' account' : ' accounts');
+    if ($('archivePage').classList.contains('on')) drawArchive();
     $('trash').hidden = !tn || folder !== ''; $('trashText').textContent = 'Trash: ' + things(tn) + ', ' + size(st && st.trashBytes || 0);
   }
   Native.on('library', refresh);
@@ -106,6 +108,11 @@
     option(list, 'share', 'Share', '', () => { UI.closeSheets(); Native.call('share', { ids: [v.id] }); });
     if (post) option(list, 'link', 'Open post on X', '', () => { UI.closeSheets(); UI.openUrl('https://x.com/i/status/' + post[1]); });
     if (from) option(list, 'link', /\/\/(x|twitter)\.com\/[^/]+\/status\/\d/.test(from[1]) ? 'Open post on X' : 'Open original page', from[1].replace(/^https?:\/\/(www\.)?/, '').split(/[/?#]/)[0], () => { UI.closeSheets(); UI.openUrl(from[1]); });
+    const who = aboutOf(v);
+    if (who) {
+      option(list, 'globe', 'Show profile', '@' + who.user, () => { UI.closeSheets(); UI.openUrl('https://x.com/' + who.user); });
+      option(list, 'queue', 'Open archive', 'Everything you saved from @' + who.user, () => { UI.closeSheets(); openArchive(who.user); });
+    }
     option(list, 'trash', 'Move to trash', '', () => { UI.closeSheets(); toTrash([v.id]); }, 'red');
     UI.openSheet('itemSheet');
   }
@@ -115,6 +122,56 @@
     await refresh();
     toast(count(ids.length) + ' moved to trash. Kept for 30 days.', async () => { await Native.call('restore', { ids }); refresh(); });
   }
+
+  // ---------- the archive: what was saved from one X account, post by post, as a plain feed ----------
+  const aboutOf = v => window.Downloads ? Downloads.about(v) : null;        // that part of the app loads after this one
+  function accounts() {
+    const by = new Map();
+    all.forEach(v => {
+      const a = aboutOf(v); if (!a) return;
+      const k = a.user.toLowerCase(), acc = by.get(k) || { user: a.user, name: '', posts: new Map() };
+      if (a.name) acc.name = a.name;
+      const p = acc.posts.get(a.key) || { about: a, items: [] }; p.items.push(v); acc.posts.set(a.key, p); by.set(k, acc);
+    });
+    return [...by.values()].sort((x, y) => y.posts.size - x.posts.size);
+  }
+  const posts = n => n + (n === 1 ? ' post' : ' posts');
+  let archiveOf = '';
+  function openArchive(user) {
+    archiveOf = user; drawArchive();
+    $('archFeed').scrollTop = 0; UI.openPage('archivePage');
+  }
+  function drawArchive() {
+    const acc = accounts().find(a => a.user.toLowerCase() === archiveOf.toLowerCase()), feed = $('archFeed');
+    $('archName').textContent = acc && acc.name || '@' + archiveOf; $('archSub').textContent = '@' + archiveOf + ' · ' + posts(acc ? acc.posts.size : 0) + ' saved';
+    const list = acc ? [...acc.posts.values()].sort((x, y) => (y.about.date || Math.max(...y.items.map(v => v.added))) - (x.about.date || Math.max(...x.items.map(v => v.added)))) : [];
+    $('archNone').hidden = list.length > 0;
+    feed.innerHTML = list.map(p => '<article class="ap"><i class="av"></i><div class="ab"><p class="ah"><b></b><span></span></p><p class="at"></p><div class="am' + (p.items.length > 1 ? ' many' : '') + '">' +
+      p.items.map(v => '<button class="tile" data-id="' + v.id + '" aria-label="Open">' + (v.kind === 'image' ? '' : '<em>' + I('play', 's') + '</em>' + (v.duration ? '<span>' + dur(v.duration) + '</span>' : '')) + '</button>').join('') +
+      '</div><button class="al">' + I('link', 's') + 'Open post on X</button></div></article>').join('');
+    feed.querySelectorAll('.ap').forEach((el, i) => {
+      const p = list[i], name = acc.name || p.about.user;
+      el.querySelector('.av').textContent = name.trim().charAt(0).toUpperCase();
+      el.querySelector('.ah b').textContent = name; el.querySelector('.ah span').textContent = '@' + p.about.user + (p.about.date ? ' · ' + when(p.about.date) : '');
+      el.querySelector('.at').textContent = p.about.text.replace(/\s*https:\/\/t\.co\/\S+$/, ''); el.querySelector('.at').hidden = !p.about.text;
+      el.querySelectorAll('.tile').forEach((b, k) => { if (p.items[k].thumb) b.style.backgroundImage = 'url("' + p.items[k].thumb + '")'; });
+      el.querySelector('.al').onclick = () => UI.openUrl(p.about.url);
+    });
+    feed.onclick = e => {
+      const b = e.target.closest('.tile'); if (!b) return;
+      const v = all.find(x => x.id === b.dataset.id); if (!v) return;
+      if (v.kind === 'image') { $('picImg').src = v.src; $('picImg').alt = v.name; $('picView').hidden = false; return; }
+      const vids = list.flatMap(p => p.items).filter(x => x.kind !== 'image');        // double-tap in the player moves along the feed
+      Player.open(vids, vids.indexOf(v), { loop: true });
+    };
+  }
+  $('archProfile').onclick = () => UI.openUrl('https://x.com/' + archiveOf);
+  $('arch').onclick = () => {
+    const accs = accounts(); if (accs.length === 1) { openArchive(accs[0].user); return; }
+    const list = $('itemList'); list.innerHTML = ''; $('itemTitle').textContent = 'Archives';
+    accs.forEach(a => option(list, 'queue', a.name || '@' + a.user, '@' + a.user + ' · ' + posts(a.posts.size), () => { UI.closeSheets(); openArchive(a.user); }));
+    UI.openSheet('itemSheet');
+  };
 
   // ---------- folders ----------
   function openFolder(name) { folder = name; if (selecting) setSelecting(false); else render(); refresh(); $('vScroll').scrollTop = 0; }
@@ -173,7 +230,7 @@
   };
 
   // ---------- buttons ----------
-  $('addBtn').innerHTML = I('plus') + 'Add video'; $('emptyAdd').innerHTML = I('plus') + 'Add video'; $('vBack').innerHTML = I('back'); $('trashChev').innerHTML = I('chev', 's');
+  $('addBtn').innerHTML = I('plus') + 'Add video'; $('emptyAdd').innerHTML = I('plus') + 'Add video'; $('vBack').innerHTML = I('back'); $('trashChev').innerHTML = I('chev', 's'); $('archChev').innerHTML = I('chev', 's');
   $('shareBtn').innerHTML = I('share') + 'Share'; $('playAllBtn').innerHTML = I('queue') + 'Play'; $('moveBtn').innerHTML = I('folder') + 'Move'; $('deleteBtn').innerHTML = I('trash') + 'Delete';
   $('emptyBunny').innerHTML = Bunny.sleeping();
   const addIcons = { link: 'clip', files: 'doc', photos: 'img' };
