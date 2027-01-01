@@ -285,7 +285,7 @@
     bar.parentNode.insertBefore(lid, bar); bar.classList.add('lift');           // same layer as the lifted bar, but earlier in the page: the bar lies on top
     const fade = [{ opacity: from }, { opacity: to }];
     const moves = [bar.animate(fade, { duration: 240 * slow, easing: 'ease', fill: 'forwards' }),
-      lid.animate(fade, opening ? { duration: 180 * slow, delay: 220 * slow, easing: 'ease', fill: 'both' } : { duration: 240 * slow, easing: 'ease', fill: 'forwards' })];
+      lid.animate(fade, opening ? { duration: 180 * slow, delay: 220 * slow, easing: 'ease', fill: 'both' } : { duration: 120 * slow, easing: 'ease', fill: 'forwards' })];   // going, it is quicker than the bar: the switch dims evenly, not in two halves
     return { moves, drop: () => { moves[0].cancel(); bar.classList.remove('lift'); lid.remove(); } };
   }
   // Pictures of the little windows that got ready while something was flying are shown afterwards: drawing them in
