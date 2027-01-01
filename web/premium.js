@@ -224,7 +224,10 @@
     // Back to the start handle. If pictures still keep coming after that, the stop got lost: the same again.
     // (The reports of pictures can arrive late, so they only tell "running or not", not which picture stands.)
     for (let i = 0; i < 3 && clip === mine; i++) {
-      tv.pause(); tv.currentTime = Math.max(a, head); await once('seeked', 1200);
+      // a lost stop: the video counts as stopped, so stopping it once more does nothing. Started and stopped anew, the stop arrives.
+      if (i) { await tv.play().catch(() => {}); await nap(60); }
+      tv.pause(); if (i) await once('pause', 300);
+      tv.currentTime = Math.max(a, head); await once('seeked', 1200);
       const n = eye.n; await nap(220);
       if (eye.n - n < 2) break;
       restops++;

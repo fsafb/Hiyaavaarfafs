@@ -74,6 +74,8 @@
   document.addEventListener('play', function (e) { if (e.target && e.target.tagName === 'VIDEO') report(e.target); }, true);
   new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
   scan();
+  // Back to a page the iPhone kept as it was: nothing loads anew, so its videos are told once more (the app forgot them when it left).
+  addEventListener('pageshow', function (e) { if (e.persisted) { seen = {}; scan(); } });
 
   // Piece lists the page fetched, one after the other in the order they were loaded. A list of qualities is the video;
   // the lists it names are its parts and are left out; a list of pieces nobody named is a video with one quality.

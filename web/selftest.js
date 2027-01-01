@@ -103,10 +103,13 @@ window.SelfTestWeb = async function (SITE) {
 
     // ---- the page fits the bar, pages out of sight are quiet, icons, history, tabs in the background ----
     await Native.call('go', { text: SITE + 'page.html' }); await loaded('Hiyaa test page'); await wait(800);
+    // this page has a video, so the bar carries the "Watch in Hiyaa's player" strip: wait until it is up, then measure
+    await until(() => document.getElementById('bbar').classList.contains('has'), 8000); await wait(700);
+    const strip = document.getElementById('bbar').classList.contains('has') ? 42 : 0;
     const room = Math.round(Browser._test.pageRect(false).height), tallBar = await probe('innerHeight');
     Browser._test.setSmall(true); await wait(1000); const smallBar = await probe('innerHeight');
     Browser._test.setSmall(false); await wait(1000); const tallAgain = await probe('innerHeight');
-    ok('the website ends exactly where the bar begins, with the full bar and with the small one', tallBar === room && smallBar === room + 84 && tallAgain === room,
+    ok('the website ends exactly where the bar begins, with the full bar and with the small one', tallBar === room && smallBar === room + 84 + strip && tallAgain === room,
       'room above the full bar ' + room + ', page height ' + tallBar + ' / with the small bar ' + smallBar + ' / full again ' + tallAgain);
     const runs = "(function(){var v=document.querySelector('video');return !v.paused&&v.currentTime>0})()", start = "var v=document.querySelector('video');v.muted=true;v.play();1";
     await probe(start); const played = await until(async () => await probe(runs) === true, 8000);
