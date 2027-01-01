@@ -111,7 +111,7 @@ final class HiyaaUITests: XCTestCase {
             let where_ = "picture at \(Int(shown.frame.midX)),\(Int(shown.frame.midY)) of \(Int(app.frame.width))x\(Int(app.frame.height))"
             shown.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.3)
             let asked = thing("iOS asked for a menu", wait: 1) != nil
-            if let save = thing("Save picture", wait: 6) {
+            if let save = starts("Save picture", wait: 6) {                // in Hiyaa's sheet the row also reads out its second line
                 let own = thing("Open picture in a new tab", wait: 1) != nil
                 picture("ui-1b-picture-menu")
                 save.tap()
