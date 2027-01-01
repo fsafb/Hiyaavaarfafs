@@ -211,7 +211,7 @@
     if (h === 'selftest-web') {                            // the browser part on the real iPhone side; needs the test website of the build
       const lines = await SelfTestWeb(window.__site || 'http://localhost:8777/');
       await Native.call('log', { name: 'selftest-web', text: lines.join('\n') });
-      document.body.innerHTML = '<pre style="padding:70px 16px;white-space:pre-wrap;font:600 12px/1.45 ui-monospace,monospace;color:#fff;background:#1d0e17;min-height:100vh;margin:0">' + lines.join('\n').replace(/</g, '&lt;') + '</pre>';
+      document.body.innerHTML = '<pre style="padding:70px 16px;white-space:pre-wrap;font:600 12px/1.45 ui-monospace,monospace;color:#fff;background:#120d10;min-height:100vh;margin:0">' + lines.join('\n').replace(/</g, '&lt;') + '</pre>';
       return;
     }
     if (h === 'ui') return;                                // the finger tests start from the plain start page

@@ -19,7 +19,7 @@ final class ShellWebView: WKWebView {
 /// Pages and videos are plain local files, so iOS plays a video straight from disk, however big it is.
 final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate,
                                UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
-    static let background = UIColor(red: 0.114, green: 0.055, blue: 0.090, alpha: 1)      // the page colour of the app's own pages (#1d0e17)
+    static let background = UIColor(red: 0.071, green: 0.051, blue: 0.063, alpha: 1)
 
     private var webView: ShellWebView!
     private let pages = UIView()             // the website tabs live in here, under the shell
