@@ -104,7 +104,7 @@ final class PieceJob {
     private let queue = DispatchQueue(label: "hiyaa.pieces", qos: .utility)
     private let session: URLSession
     private let lock = NSLock()
-    private var stopped = false
+    private var stopped = false, held = false
     private var keys: [String: Data] = [:]
     private var received: Int64 = 0, part = 0, parts = 0
     var trust = false                                    // self-test only: believe what the pieces claim about their length
@@ -137,6 +137,16 @@ final class PieceJob {
     private var isStopped: Bool {
         lock.lock(); defer { lock.unlock() }
         return stopped
+    }
+
+    /// Paused: the pieces on their way still arrive, the next ones wait.
+    func hold(_ on: Bool) {
+        lock.lock(); held = on; lock.unlock()
+    }
+
+    private var isHeld: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return held
     }
 
     /// For the quality question: the choices and the length, or why this video can't be saved.
@@ -244,6 +254,8 @@ final class PieceJob {
         var wrote = 0
         var at = 0
         while at < items.count {
+            while isHeld && !isStopped { Thread.sleep(forTimeInterval: 0.2) }     // shortcut: looks five times a second; fine for one waiting download thread each
+            if isStopped { throw Fail(reason: "") }
             let batch = Array(items[at..<min(at + 4, items.count)])
             at += batch.count
             let fetched = try fetchAll(batch)

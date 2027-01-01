@@ -271,6 +271,12 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         case "cancelDownload":
             Downloads.shared.cancel(args["id"] as? String ?? "")
             reply(id, ["ok": true])
+        case "pauseDownload":
+            Downloads.shared.pause(args["id"] as? String ?? "")
+            reply(id, ["ok": true])
+        case "resumeDownload":
+            Downloads.shared.resume(args["id"] as? String ?? "")
+            reply(id, ["ok": true])
         case "clipboardHasLink":                             // only whether a link is there; iOS shows no paste prompt for this
             let change = UIPasteboard.general.changeCount
             let patterns: Set<UIPasteboard.DetectionPattern> = [.probableWebURL]

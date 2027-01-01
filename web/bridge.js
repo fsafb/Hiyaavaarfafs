@@ -21,7 +21,7 @@
   }
 
   // ---- stand-in, browser testing only ----
-  let fake = null; const timers = {};
+  let fake = null; const timers = {}, runs = {};
   // a pretend browser: tabs without real websites
   const B = { tabs: [{ id: 't1', url: '', title: '', home: true, private: false, desktop: false }], on: 't1', closed: [], n: 1, log: [],
               hist: [{ url: 'https://cozyclips.example/waves', title: 'Ten minutes of waves', time: Date.now() / 1000 - 300 }, { url: 'https://cozyclips.example/', title: 'cozy clips', time: Date.now() / 1000 - 4000 },
@@ -109,10 +109,12 @@
         fake.push(Object.assign({}, v, { id: v.id + '-cut' + Date.now(), name: v.name + ' (cut)', duration: a.end - a.start, added: Date.now() / 1000, source: '' }));
         window.__native.event('library', null); return { ok: true };
       }
+      case 'pauseDownload': clearInterval(timers[a.id]); setTimeout(() => window.__native.event('download', { id: a.id, state: 'paused', fromStart: /again/.test(a.id) }), 0); return { ok: true };
+      case 'resumeDownload': if (runs[a.id]) timers[a.id] = setInterval(runs[a.id], 120); return { ok: true };
       case 'cancelDownload': clearInterval(timers[a.id]); setTimeout(() => window.__native.event('download', { id: a.id, state: 'cancelled' }), 0); return { ok: true };
       case 'download': {                                   // pretend: 5 MB a tick; a link with "fail" in it breaks half way
         let got = 0; const total = 40e6;
-        timers[a.id] = setInterval(() => {
+        timers[a.id] = setInterval(runs[a.id] = () => {
           got += 5e6;
           if (/fail/.test(a.url) && got >= 20e6) { clearInterval(timers[a.id]); window.__native.event('download', { id: a.id, state: 'failed', reason: 'no internet' }); }
           else if (got >= total) {

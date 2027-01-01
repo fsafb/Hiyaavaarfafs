@@ -123,21 +123,24 @@
     $('dlList').hidden = !list.length; $('dlNone').hidden = !!list.length;
     // The rows are only built anew when a download comes, goes or fails. Progress arrives many times a second, and a
     // Stop button that is replaced under the finger never gets its tap.
-    const shape = list.map(j => j.id + (j.state === 'failed' ? '!' : '')).join('|'), fresh = shape !== drawn;
+    const shape = list.map(j => j.id + (j.state === 'failed' ? '!' : j.paused ? 'p' : '')).join('|'), fresh = shape !== drawn;
     drawn = shape;
     if (fresh) $('dlList').innerHTML = list.map(j => '<div class="dl' + (j.state === 'failed' ? ' bad' : '') + '"><div class="th2"></div><div class="g"><b></b><span class="m"><i></i></span><small></small></div>' +
       (j.state === 'failed' ? '<button class="btn sm" data-a="retry">' + I('retry', 's') + 'Retry</button><button class="btn sm sq" data-a="drop" aria-label="Remove">' + I('x', 's') + '</button>'
-                            : '<button class="btn sm sq" data-a="stop" aria-label="Stop">' + I('x', 's') + '</button>') + '</div>').join('');
+                            : '<button class="btn sm sq" data-a="' + (j.paused ? 'resume' : 'pause') + '" aria-label="' + (j.paused ? 'Resume' : 'Pause') + '">' + I(j.paused ? 'play' : 'pause', 's') + '</button>' +
+                              '<button class="btn sm sq" data-a="stop" aria-label="Stop">' + I('x', 's') + '</button>') + '</div>').join('');
     $('dlList').querySelectorAll('.dl').forEach((row, k) => {
       const j = list[k];
       row.querySelector('.m i').style.width = (j.parts ? j.part / j.parts * 100 : j.total ? Math.min(100, j.received / j.total * 100) : 0) + '%';
       row.querySelector('b').textContent = j.name;
       if (/^https:\/\//.test(j.thumb)) row.querySelector('.th2').style.backgroundImage = 'url("' + encodeURI(j.thumb) + '")';
+      const far = j.parts ? 'Part ' + j.part + ' of ' + j.parts + (j.received ? ' · ' + mb(j.received) : '') : j.received ? mb(j.received) + (j.total ? ' of ' + mb(j.total) : '') : '';
       row.querySelector('small').textContent = j.state === 'failed' ? 'Stopped · ' + j.reason
-        : j.parts ? 'Part ' + j.part + ' of ' + j.parts + (j.received ? ' · ' + mb(j.received) : '')
-        : j.received ? mb(j.received) + (j.total ? ' of ' + mb(j.total) : '') : 'Starting…';
+        : j.paused ? 'Paused' + (j.fromStart ? ' · will start again from the beginning' : far ? ' · ' + far : '') : far || 'Starting…';
       if (fresh) row.querySelectorAll('button').forEach(b => b.onclick = () => {
         if (b.dataset.a === 'stop') Native.call('cancelDownload', { id: j.id });
+        else if (b.dataset.a === 'pause') Native.call('pauseDownload', { id: j.id });
+        else if (b.dataset.a === 'resume') { j.paused = false; if (j.fromStart) { j.received = 0; j.fromStart = false; } draw(); Native.call('resumeDownload', { id: j.id }); }
         else if (b.dataset.a === 'drop') { jobs.delete(j.id); draw(); }
         else { j.state = 'loading'; j.received = 0; j.reason = ''; draw(); send(j); }
       });
@@ -148,7 +151,8 @@
     if (d.state === 'loading') { j.received = d.received; if (d.total > 0) j.total = d.total; if (d.parts) { j.parts = d.parts; j.part = d.part; } }
     else if (d.state === 'done') { jobs.delete(j.id); UI.toast('Saved: ' + j.name); }
     else if (d.state === 'cancelled') jobs.delete(j.id);
-    else { j.state = 'failed'; j.reason = d.reason || 'something went wrong'; }
+    else if (d.state === 'paused') { j.paused = true; j.fromStart = !!d.fromStart; }
+    else { j.paused = false; j.state = 'failed'; j.reason = d.reason || 'something went wrong'; }
     draw();
   });
   draw();

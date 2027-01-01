@@ -195,6 +195,28 @@ window.SelfTestWeb = async function (SITE) {
     await save('a web page instead of a video is refused', { url: SITE + 'tapped.html' }, { fail: /page instead of the video/ });
     await save('a missing piece list is refused', { url: SITE + 'no/nothing.m3u8', pieces: true }, { fail: /server said no \(404\)/ });
     await save('a live stream is not saved', { url: SITE + 'no/live.m3u8', pieces: true }, { fail: /live stream/ });
+    // ---- pausing (the test website hands these files out in sips, so there is time to pause) ----
+    const hold = async (label, args, d, stop) => {
+      const id = 'hold' + (++n), source = 'web:test:' + id, seen = [];
+      Native.on('download', e => { if (e.id === id) seen.push(e); });
+      await Native.call('download', Object.assign({ id, name: label, source, referer: ref }, args));
+      await wait(args.pieces ? 300 : 600);
+      await Native.call('pauseDownload', { id });
+      const paused = await until(() => seen.find(e => e.state === 'paused'), 5000);
+      await wait(2500);
+      const waited = !seen.some(e => /done|failed|cancelled/.test(e.state)) && !(await Native.call('list')).some(v => v.source === source);
+      await Native.call(stop ? 'cancelDownload' : 'resumeDownload', { id });
+      const end = await until(() => seen.find(e => /done|failed|cancelled/.test(e.state)), 40000);
+      const got = stop ? null : await until(async () => { const v = (await Native.call('list')).find(x => x.source === source); return v && v.duration > 0 ? v : null; }, 12000);
+      const right = stop ? !!end && end.state === 'cancelled' && !(await Native.call('list')).some(v => v.source === source)
+                         : !!end && end.state === 'done' && !!got && Math.abs(got.duration - d) < 0.35;
+      ok(label, !!paused && waited && right, (paused ? 'paused' + (paused.fromStart ? ' (nothing to carry on from: starts again)' : ' (carries on)') : 'never paused') + ', ' + (waited ? 'waited' : 'did NOT wait') +
+        ', then ' + (end ? end.state + (end.reason ? ' (' + end.reason + ')' : '') : 'no end') + (got ? ': ' + got.duration.toFixed(2) + ' s, ' + got.size + ' bytes' : ''));
+    };
+    await hold('a download in pieces waits while paused and finishes after', { url: SITE + 'slow/ts/hi/index.m3u8', pieces: true }, 6);
+    await hold('a file download waits while paused and finishes after', { url: SITE + 'slow/clip.mp4' }, 3);
+    await hold('a paused file download can be stopped', { url: SITE + 'slow/clip.mp4' }, 3, true);
+    await hold('a paused download in pieces can be stopped', { url: SITE + 'slow/ts/hi/index.m3u8', pieces: true }, 6, true);
     // the trim screen with a video that was put together from pieces: its first picture has to be up, not a black screen,
     // and the video has to stand still there. Done twice, because it once went wrong only now and then.
     const piece = (await Native.call('list')).filter(v => /^web:test:/.test(v.source)).sort((x, y) => y.added - x.added)[0];

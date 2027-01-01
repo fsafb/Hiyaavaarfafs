@@ -12,6 +12,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         let name: String
         let source: String?
         let ext: String
+        let request: URLRequest
+        let cookies: [HTTPCookie]
         var lastUpdate = 0.0
         var problem: String?
         var saved = false
@@ -27,6 +29,8 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private var pieces: [String: PieceJob] = [:]             // videos that come as many small pieces
     private var waiting: Set<String> = []                    // asked for, but the cookies of the tab are still being fetched
     private var dropped: Set<String> = []                    // stopped by the user in that short moment
+    private var heldEarly: Set<String> = []                  // paused by the user in that short moment
+    private var paused: [String: (job: Job, rest: Data?)] = [:]   // file downloads on hold, with what iOS needs to carry on (if the website allows that)
 
     /// A download is on its way; "start" follows as soon as the tab's cookies are known.
     func announce(_ id: String) {
@@ -36,6 +40,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     private func mayStart(_ id: String) -> Bool {
         waiting.remove(id)
         guard dropped.remove(id) != nil else { return true }
+        heldEarly.remove(id)
         onEvent?(["id": id, "state": "cancelled"])
         return false
     }
@@ -47,14 +52,48 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         let ext = known.contains(url.pathExtension.lowercased()) ? url.pathExtension.lowercased() : "mp4"
         var request = URLRequest(url: url)
         headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-        if !cookies.isEmpty, let jar = session.configuration.httpCookieStorage {
-            jar.removeCookies(since: .distantPast)           // only the cookies of the tab this download came from
-            cookies.forEach { jar.setCookie($0) }
+        let job = Job(id: id, name: name, source: source, ext: ext, request: request, cookies: cookies)
+        if heldEarly.remove(id) != nil {
+            paused[id] = (job, nil)
+            onEvent?(["id": id, "state": "paused", "fromStart": false])      // nothing was loaded yet, so nothing starts "again"
+            return
         }
-        let task = session.downloadTask(with: request)
-        jobs[task.taskIdentifier] = Job(id: id, name: name, source: source, ext: ext)
-        tasks[id] = task
+        launch(job, from: nil)
+    }
+
+    private func launch(_ job: Job, from rest: Data?) {
+        if !job.cookies.isEmpty, let jar = session.configuration.httpCookieStorage {
+            jar.removeCookies(since: .distantPast)           // only the cookies of the tab this download came from
+            job.cookies.forEach { jar.setCookie($0) }
+        }
+        let task = rest.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: job.request)
+        jobs[task.taskIdentifier] = job
+        tasks[job.id] = task
         task.resume()
+    }
+
+    /// Pieces keep what they have and wait. A file is let go of; iOS hands back what it needs to carry on later,
+    /// or nothing when the website can't send the rest alone - then "resume" starts the file again ("fromStart").
+    func pause(_ id: String) {
+        if waiting.contains(id) { heldEarly.insert(id); return }
+        if let job = pieces[id] {
+            job.hold(true)
+            onEvent?(["id": id, "state": "paused", "fromStart": false])
+            return
+        }
+        guard let task = tasks.removeValue(forKey: id), let job = jobs.removeValue(forKey: task.taskIdentifier) else { return }
+        task.cancel(byProducingResumeData: { rest in
+            DispatchQueue.main.async {
+                self.paused[id] = (job, rest)
+                self.onEvent?(["id": id, "state": "paused", "fromStart": rest == nil])
+            }
+        })
+    }
+
+    func resume(_ id: String) {
+        if let job = pieces[id] { job.hold(false); return }
+        guard let kept = paused.removeValue(forKey: id) else { return }
+        launch(kept.job, from: kept.rest)
     }
 
     /// A video that comes in pieces (HLS), with the sound as a second list if the website keeps it apart.
@@ -67,12 +106,17 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
             self?.onEvent?(event)
         }
         job.trust = trust
+        if heldEarly.remove(id) != nil {
+            job.hold(true)
+            onEvent?(["id": id, "state": "paused", "fromStart": false])
+        }
         pieces[id] = job
         job.start()
     }
 
     func cancel(_ id: String) {
         if waiting.contains(id) { dropped.insert(id) }
+        if paused.removeValue(forKey: id) != nil { onEvent?(["id": id, "state": "cancelled"]) }
         tasks[id]?.cancel()
         pieces[id]?.cancel()
     }
