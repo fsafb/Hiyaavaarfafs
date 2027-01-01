@@ -259,7 +259,7 @@
   // Gives the flying picture and its two movements; "run" sets them going.
   function morph(img, box, card, open) {
     const g = document.createElement('div'), c = document.createElement('div');
-    const k = card.width / box.width, cut = Math.min(box.height, card.height / k), round = 24 / k;
+    const k = card.width / box.width, cut = Math.min(box.height, card.height / k), round = 18 / k;
     g.className = 'ghost'; Object.assign(g.style, { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px' });
     c.style.height = box.height + 'px'; img.style.height = box.height + 'px'; c.appendChild(img); g.appendChild(c); document.body.appendChild(g);
     const big = { transform: 'translate(0px,0px) scale(1)' }, little = { transform: 'translate(' + (card.left - box.left) + 'px,' + (card.top - box.top) + 'px) scale(' + k + ')' };

@@ -58,12 +58,15 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     }
 
     /// A video that comes in pieces (HLS), with the sound as a second list if the website keeps it apart.
-    func startPieces(id: String, video: URL, audio: URL?, name: String, source: String?, headers: [String: String], cookies: [HTTPCookie]) {
+    /// "trust" is for the self-test only: it joins the pieces the old way, believing what they claim about their length.
+    func startPieces(id: String, video: URL, audio: URL?, name: String, source: String?, headers: [String: String], cookies: [HTTPCookie],
+                     trust: Bool = false) {
         guard mayStart(id) else { return }
         let job = PieceJob(id: id, video: video, audio: audio, headers: headers, cookies: cookies, name: name, source: source) { [weak self] event in
             if event["state"] as? String != "loading" { self?.pieces[id] = nil }
             self?.onEvent?(event)
         }
+        job.trust = trust
         pieces[id] = job
         job.start()
     }

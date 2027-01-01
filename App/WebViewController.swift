@@ -230,7 +230,8 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
             Downloads.shared.announce(jobID)
             browser.downloadContext(referer: args["referer"] as? String ?? "") { headers, cookies in
                 if pieces {
-                    Downloads.shared.startPieces(id: jobID, video: url, audio: audio, name: name, source: source, headers: headers, cookies: cookies)
+                    Downloads.shared.startPieces(id: jobID, video: url, audio: audio, name: name, source: source, headers: headers, cookies: cookies,
+                                                 trust: args["trust"] as? Bool == true)
                 } else {
                     Downloads.shared.start(id: jobID, url: url, name: name, source: source, headers: headers, cookies: cookies)
                 }

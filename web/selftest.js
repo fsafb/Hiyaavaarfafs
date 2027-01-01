@@ -173,7 +173,7 @@ window.SelfTestWeb = async function (SITE) {
       }
       // A video Hiyaa converted itself (TS pieces) has to begin with a picture. MP4 pieces are joined as the website made them.
       const starts = !want.own || (firstAt >= 0 && firstAt < 0.03);
-      ok(label, d.state === 'done' && !!got && Math.abs(got.duration - want.d) < 0.35 && got.width === 320 && !!got.thumb && (tracks === '1' || tracks === '?') && starts,
+      ok(label, d.state === 'done' && !!got && (want.any || Math.abs(got.duration - want.d) < 0.35) && got.width === 320 && !!got.thumb && (tracks === '1' || tracks === '?') && starts,
         d.state + (d.reason ? ' (' + d.reason + ')' : '') + (got ? ': ' + got.duration.toFixed(2) + ' s, ' + got.width + 'x' + got.height + ', ' + got.size + ' bytes, picture ' + (got.thumb ? 'yes' : 'no') + ', sound tracks ' + tracks + ', ' + (d.rewritten ? 'normal MP4' : d.rewritten === false ? 'kept as joined pieces' : 'one file') + ', first picture at ' + (firstAt < 0 ? 'unknown' : firstAt.toFixed(3) + ' s') : ': not in the list') + (d.how ? ' [' + d.how + ']' : ''));
     };
     await save('saves a video file from a website', { url: SITE + 'clip.mp4' }, { d: 3 });
@@ -183,6 +183,14 @@ window.SelfTestWeb = async function (SITE) {
     await save('saves MP4 pieces that sit in one file (byte ranges)', { url: SITE + 'single/index.m3u8', pieces: true }, { d: 6 });
     await save('saves two clips with a jump between them', { url: SITE + 'jump/index.m3u8', pieces: true }, { d: 8, own: true });
     await save('saves MP4 pieces with the sound from its own list', { url: cmaf.variants ? cmaf.variants[0].url : '', audio: cmaf.variants ? cmaf.variants[0].audio : '', pieces: true }, { d: 6 });
+    // X's pieces claim a longer video than they hold: the saved video ended in a frozen picture without sound.
+    // Three ways to make that claim; each is also joined the old way once, to see in the result whether iOS falls for it.
+    for (const [dir, where] of [['liar-a', 'in their headers'], ['liar-b', 'as their whole length'], ['liar-c', 'with their last picture and sound']]) {
+      const l = await Native.call('hlsInfo', { url: SITE + dir + '/master.m3u8', referer: ref });
+      const args = { url: l.variants ? l.variants[0].url : '', audio: l.variants ? l.variants[0].audio : '', pieces: true };
+      await save('pieces that claim 18 s ' + where + ' are saved with the 6 s they hold', args, { d: 6 });
+      await save('the same pieces joined the old way, for comparison (' + dir + ')', Object.assign({ trust: true }, args), { any: true });
+    }
     await save('saves TS pieces with the sound from its own list', { url: split.variants ? split.variants[0].url : '', audio: split.variants ? split.variants[0].audio : '', pieces: true }, { d: 6, own: true });
     await save('a web page instead of a video is refused', { url: SITE + 'tapped.html' }, { fail: /page instead of the video/ });
     await save('a missing piece list is refused', { url: SITE + 'no/nothing.m3u8', pieces: true }, { fail: /server said no \(404\)/ });
@@ -215,6 +223,8 @@ window.SelfTestWeb = async function (SITE) {
     ok('a download in pieces can be stopped', st.state === 'cancelled' && !(await Native.call('list')).some(v => v.source === 'web:test:stop'), st.state);
     await Native.call('go', { text: SITE + 'two.html' }); await loaded('Two videos');
     const two = await until(async () => { const s = await state(); return (s.videos || []).length >= 2 ? s : null; }, 15000);
+    const postOf = re => two ? (two.videos.find(v => re.test(v.src)) || {}).post : undefined;
+    ok("a video inside a post knows the post's own address, one outside has none", /\/post\/123$/.test(postOf(/clip\.mp4$/) || '') && postOf(/index\.m3u8$/) === '', two ? J(two.videos.map(v => v.post)) : 'the videos were not found');
     if (two) {
       Downloads.fromSite(two.videos, two);
       const shown = await until(() => document.querySelectorAll('#qList .pv video.has').length >= 2, 15000);

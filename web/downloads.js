@@ -226,7 +226,7 @@
         url = k.url; audio = k.audio || '';                    // some websites keep the sound as a list of its own
       }
     }
-    const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: '', url, source: 'web:' + (v.page || page.url), state: 'loading', received: 0, total: 0, reason: '', referer: v.page || page.url, pieces, audio };
+    const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: '', url, source: 'web:' + (v.post || v.page || page.url), state: 'loading', received: 0, total: 0, reason: '', referer: v.page || page.url, pieces, audio };
     jobs.set(job.id, job); draw();
     UI.toast('Download started: ' + name);
     send(job);

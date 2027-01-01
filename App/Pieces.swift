@@ -107,6 +107,7 @@ final class PieceJob {
     private var stopped = false
     private var keys: [String: Data] = [:]
     private var received: Int64 = 0, part = 0, parts = 0
+    var trust = false                                    // self-test only: believe what the pieces claim about their length
 
     init(id: String, video: URL, audio: URL?, headers: [String: String], cookies: [HTTPCookie], name: String, source: String?,
          report: @escaping ([String: Any]) -> Void) {
@@ -193,10 +194,11 @@ final class PieceJob {
 
             let files = lists.map { $0.file }
             let out = dir.appendingPathComponent("out.mp4")
+            let believe = trust
             let outcome = Box((Outcome.unreadable, ""))
             let done = DispatchSemaphore(value: 0)
             Task.detached {
-                outcome.value = await PieceJob.combine(files, into: out)
+                outcome.value = await PieceJob.combine(files, believe: believe, into: out)
                 done.signal()
             }
             done.wait()
@@ -365,22 +367,63 @@ final class PieceJob {
         return "\(e.localizedDescription) [\(e.domain) \(e.code)\(under)]"
     }
 
+    /// Where a track's pictures or sound really end, found by walking through everything that is stored.
+    /// The last one counts with a normal length: a last picture that claims to stay for seconds is the same false claim.
+    private static func storedEnd(_ track: AVAssetTrack, of asset: AVAsset) -> Double? {
+        guard let reader = try? AVAssetReader(asset: asset) else { return nil }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return nil }
+        reader.add(output)
+        guard reader.startReading() else { return nil }
+        var last = -Double.infinity, lastLength = 0.0, usual = Double.infinity
+        var more = true
+        while more {
+            autoreleasepool {
+                guard let sample = output.copyNextSampleBuffer() else { more = false; return }
+                let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds, count = Double(CMSampleBufferGetNumSamples(sample))
+                guard at.isFinite, count > 0 else { return }
+                let length = CMSampleBufferGetDuration(sample).seconds
+                if length.isFinite, length > 0 {
+                    usual = min(usual, length / count)
+                    if at > last { lastLength = length }
+                } else if at > last { lastLength = 0 }
+                if at > last { last = at }
+            }
+        }
+        guard reader.status == .completed, last.isFinite else { return nil }
+        return last + (usual.isFinite ? min(lastLength, max(3 * usual, 0.1)) : 0)
+    }
+
     /// The last step: one normal MP4 out of the picture file and, if there is one, the sound file. Nothing is re-encoded.
     /// The text says what happened, with iOS's error numbers if it failed.
-    private static func combine(_ files: [URL], into out: URL) async -> (Outcome, String) {
+    ///
+    /// Where a track ends is not taken from what the pieces claim about themselves: X's pieces claim a longer video than
+    /// they hold, and the saved video then ended in a frozen picture without sound. ("believe" is the old way, for the self-test.)
+    private static func combine(_ files: [URL], believe: Bool, into out: URL) async -> (Outcome, String) {
         // a track only knows its file loosely: the opened files have to stay alive while their tracks are used
         var picked: [(asset: AVURLAsset, track: AVAssetTrack, range: CMTimeRange)] = []
+        var said: [String] = []
         for file in files {
             let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let tracks = try? await asset.load(.tracks) else { continue }
             for track in tracks where track.mediaType == .video || track.mediaType == .audio {
                 if picked.contains(where: { $0.track.mediaType == track.mediaType }) { continue }     // one picture and one sound track
-                guard let range = try? await track.load(.timeRange), range.duration.seconds > 0 else { continue }
+                guard var range = try? await track.load(.timeRange), range.duration.seconds > 0 else { continue }
+                var text = track.mediaType == .video ? "picture " : "sound "
+                // only a clear difference counts (a quarter second): everything below is rounding, and nobody sees it
+                if !believe, let end = storedEnd(track, of: asset), end > range.start.seconds, range.end.seconds - end > 0.25 {
+                    text += String(format: "%.2f s (the pieces claimed %.2f s)", end - range.start.seconds, range.duration.seconds)
+                    range = CMTimeRange(start: range.start, end: CMTime(seconds: end, preferredTimescale: 90000))
+                } else {
+                    text += String(format: "%.2f s", range.duration.seconds)
+                }
+                said.append(text)
                 picked.append((asset, track, range))
             }
         }
         guard !picked.isEmpty, let earliest = picked.map({ $0.range.start }).min() else { return (.unreadable, "iOS found no picture or sound in the joined file") }
-        var notes = [picked.map { ($0.track.mediaType == .video ? "picture " : "sound ") + String(format: "%.2f s", $0.range.duration.seconds) }.joined(separator: ", ")]
+        var notes = [said.joined(separator: ", ")]
 
         // Picture and sound from one file keep their distance to each other. When they came as two lists they start
         // together: their own clocks say nothing about each other.

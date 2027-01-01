@@ -86,7 +86,7 @@
   });
   function itemMenu(v) {
     const list = $('itemList'); list.innerHTML = ''; $('itemTitle').textContent = v.name;
-    const post = /^x:(\d+):/.exec(v.source || '');
+    const post = /^x:(\d+):/.exec(v.source || ''), from = /^web:(https?:\/\/.+)/.exec(v.source || '');      // saved from a post link / with the arrow on a website
     option(list, 'check', 'Select', '', () => { UI.closeSheets(); setSelecting(true); sel.add(v.id); render(); });
     option(list, 'pen', 'Rename', '', async () => {
       const name = await UI.ask('Rename video', v.name, 'Save');
@@ -96,6 +96,7 @@
     option(list, 'folder', 'Move', v.folder ? 'In "' + v.folder + '"' : '', () => moveSheet([v.id]));
     option(list, 'share', 'Share', '', () => { UI.closeSheets(); Native.call('share', { ids: [v.id] }); });
     if (post) option(list, 'link', 'Open post on X', '', () => { UI.closeSheets(); UI.openUrl('https://x.com/i/status/' + post[1]); });
+    if (from) option(list, 'link', /\/\/(x|twitter)\.com\/[^/]+\/status\/\d/.test(from[1]) ? 'Open post on X' : 'Open original page', from[1].replace(/^https?:\/\/(www\.)?/, '').split(/[/?#]/)[0], () => { UI.closeSheets(); UI.openUrl(from[1]); });
     option(list, 'trash', 'Move to trash', '', () => { UI.closeSheets(); toTrash([v.id]); }, 'red');
     UI.openSheet('itemSheet');
   }

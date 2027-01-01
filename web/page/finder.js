@@ -3,11 +3,20 @@
 // (blob:) but still fetch their piece list (.m3u8) - those requests show up in the page's list of loaded resources.
 (function () {
   var seen = {}, timer = null, lists = {}, parts = {}, queue = [], busy = false, sent = 0;
+  // The post a video sits in: on X and other feeds each post is an <article>, and its date is the link to the post.
+  // For a hidden address nobody says which video it is: the one that plays, or else the first one on the screen.
+  function home(v) {
+    var all = v ? [] : document.querySelectorAll('video'), i, r;
+    for (i = 0; i < all.length && !v; i++) if (!all[i].paused) v = all[i];
+    for (i = 0; i < all.length && !v; i++) { r = all[i].getBoundingClientRect(); if (r.height > 0 && r.bottom > 0 && r.top < innerHeight) v = all[i]; }
+    var a = v && v.closest('article'), t = a && a.querySelector('a[href] time'), l = t && t.closest('a');
+    return l && /^https?:/.test(l.href) ? l.href : '';
+  }
   function post(src, v) {
     if (!/^https?:/.test(src) || seen[src]) return;
     seen[src] = 1; sent++;
     var d = v && isFinite(v.duration) ? v.duration : 0;
-    webkit.messageHandlers.hiyaaPage.postMessage({ src: src, w: v && v.videoWidth || 0, h: v && v.videoHeight || 0, d: d, page: location.href, title: document.title, poster: v && v.poster || '' });
+    webkit.messageHandlers.hiyaaPage.postMessage({ src: src, w: v && v.videoWidth || 0, h: v && v.videoHeight || 0, d: d, page: location.href, post: home(v), title: document.title, poster: v && v.poster || '' });
   }
   function report(v) {
     var s = v.currentSrc || v.src || '';
