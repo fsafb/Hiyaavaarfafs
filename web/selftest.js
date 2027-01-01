@@ -96,7 +96,7 @@ window.SelfTestWeb = async function (SITE) {
     if (plays === false) ok('"Stop autoplay" keeps a video from starting by itself', held === true, 'without the switch paused = ' + plays + ', with it paused = ' + held);
     else out.push('NOTE "Stop autoplay" could not be checked here: the test video does not start by itself in this simulator (paused = ' + plays + ')');
     tid = await fresh('tapped.html', 'Tapped'); const usual = await probe("navigator.audioSession ? navigator.audioSession.type : 'none'"); await Native.call('tabClose', { id: tid });
-    Store.set('webmix', 'on'); await wait(300);
+    Store.set('webmix', 'on'); await wait(900);          // a slow simulator needs a moment until the switch has reached the iPhone side
     tid = await fresh('tapped.html', 'Tapped'); const mixed = await probe("navigator.audioSession ? navigator.audioSession.type : 'none'"); await Native.call('tabClose', { id: tid });
     Store.set('webmix', 'off'); await wait(300);
     ok('"Keep music playing on websites" sets the sound of a website to mix with other apps', usual !== 'ambient' && mixed === 'ambient', 'usual: ' + usual + ', with the switch: ' + mixed);
