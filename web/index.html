@@ -81,6 +81,9 @@
   <div class="pad scroll" id="setBody"></div>
 </main>
 
+<!-- a saved picture, full screen -->
+<div id="picView" hidden><img id="picImg" alt=""><button class="btn sq" id="picClose" aria-label="Close picture"></button></div>
+
 <!-- ============ Videos ============ -->
 <main id="videos" class="page">
   <header class="hd">
@@ -94,11 +97,11 @@
       <button class="btn sm" id="cancelBtn">Cancel</button>
     </div>
   </header>
-  <div class="pad" id="tabsWrap"><div class="seg full tabs" id="tabs"><button data-v="list" class="on">Videos</button><button data-v="dl">Downloading</button></div></div>
+  <div class="pad" id="tabsWrap"><div class="seg full tabs" id="tabs"><button data-v="list" class="on">Videos</button><button data-v="pics">Pictures</button><button data-v="dl">Downloading</button></div></div>
   <div class="pad scroll" id="vScroll">
     <div class="card stor" id="stor"><span id="storText"></span><span class="m"><i id="storBar"></i></span></div>
     <button class="card catch" id="trash" hidden>
-      <span class="g"><b id="trashText"></b><small>Deleted videos stay for 30 days. Tap to look inside.</small></span>
+      <span class="g"><b id="trashText"></b><small>Deleted videos and pictures stay for 30 days. Tap to look inside.</small></span>
       <span class="chevs" id="trashChev"></span>
     </button>
     <div class="folds" id="folders" hidden></div>

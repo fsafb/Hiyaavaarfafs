@@ -12,6 +12,7 @@ final class Tab {
     var saved: Any?                     // the back/forward list of a sleeping tab
     var lastUsed = Date()
     var videos: [[String: Any]] = []    // videos found on the page
+    var touched: [String: Any] = [:]    // the picture under the finger, as the page reported it (empty: none)
     var desktop = false
     var failed: String?                 // why the page did not load
     weak var opener: Tab?               // the tab whose page opened this one as a window (a sign-in, for example)
@@ -682,6 +683,18 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     }
 
     // The little boxes websites pop up (message, yes/no, a question).
+    /// A long press on a picture: iOS's own menu, with "Save picture" (into Hiyaa's private list) on top.
+    func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+                 completionHandler: @escaping (UIContextMenuConfiguration?) -> Void) {
+        guard let picture = tab(for: webView)?.touched, !picture.isEmpty else { completionHandler(nil); return }
+        completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] suggested in
+            let save = UIAction(title: "Save picture", image: UIImage(systemName: "square.and.arrow.down")) { _ in
+                self?.host.send("savePicture", picture)
+            }
+            return UIMenu(title: "", children: [save] + suggested)
+        })
+    }
+
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         let box = UIAlertController(title: nil, message: message, preferredStyle: .alert)
         box.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
@@ -727,6 +740,11 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     // Videos the page reports through the small finder script.
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let t = tab(for: message.webView), let body = message.body as? [String: Any] else { return }
+        if let picture = body["touch"] as? String {          // a finger went down: on this picture, or (empty) on none
+            t.touched = picture.hasPrefix("http") ? ["src": picture, "post": body["post"] as? String ?? "", "page": body["page"] as? String ?? "",
+                                                     "title": body["title"] as? String ?? ""] : [:]
+            return
+        }
         if let part = body["drop"] as? String {              // that address turned out to be one quality of a video already in the list
             t.videos.removeAll { $0["src"] as? String == part }
             announce()

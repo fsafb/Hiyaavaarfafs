@@ -195,6 +195,20 @@ window.SelfTestWeb = async function (SITE) {
     await save('a web page instead of a video is refused', { url: SITE + 'tapped.html' }, { fail: /page instead of the video/ });
     await save('a missing piece list is refused', { url: SITE + 'no/nothing.m3u8', pieces: true }, { fail: /server said no \(404\)/ });
     await save('a live stream is not saved', { url: SITE + 'no/live.m3u8', pieces: true }, { fail: /live stream/ });
+    // ---- a picture ----
+    {
+      const id = 'pic1', source = 'web:test:' + id;
+      const end = new Promise(r => { Native.on('download', d => { if (d.id === id && !/loading|paused/.test(d.state)) r(d); }); setTimeout(() => r({ state: 'still running after 30 s' }), 30000); });
+      await Native.call('download', { id, name: 'a picture', source, referer: ref, url: SITE + 'icon.png' });
+      const d = await end;
+      const got = await until(async () => { const v = (await Native.call('list')).find(x => x.source === source); return v && v.width > 0 ? v : null; }, 12000);
+      const shown = got ? await new Promise(r => { const im = new Image(); im.onload = () => r(im.naturalWidth); im.onerror = () => r(0); im.src = got.src; setTimeout(() => r(-1), 6000); }) : 0;
+      ok('a picture from a website is saved as a picture, with its size and a small copy', d.state === 'done' && !!got && got.kind === 'image' && got.width > 0 && got.height > 0 && !!got.thumb && /\.png$/.test(got.src) && shown === got.width && got.duration === 0,
+        d.state + (d.reason ? ' (' + d.reason + ')' : '') + (got ? ': ' + got.kind + ', ' + got.width + 'x' + got.height + ', ' + got.size + ' bytes, small copy ' + (got.thumb ? 'yes' : 'no') + ', opens in the app at ' + shown + ' wide' : ': not in the list'));
+      ok('videos are still told apart from it', (await Native.call('list')).filter(v => /^web:test:web/.test(v.source)).every(v => v.kind === 'video'));
+      if (got) { await Native.call('trash', { ids: [got.id] }); await Native.call('purge', { ids: [got.id] }); }
+    }
+
     // ---- pausing (the test website hands these files out in sips, so there is time to pause) ----
     const hold = async (label, args, d, stop) => {
       const id = 'hold' + (++n), source = 'web:test:' + id, seen = [];

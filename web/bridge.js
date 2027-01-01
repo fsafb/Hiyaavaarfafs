@@ -73,12 +73,13 @@
     if (!fake) {
       const now = Date.now() / 1000, day = 86400;
       const mk = (id, name, file, size, duration, w, h, ago) =>
-        ({ id, name, src: 'samples/' + file, thumb: '', size, duration, width: w, height: h, added: now - ago, trashed: false, source: id === 'a' ? 'x:111:0' : id === 'c' ? 'web:https://www.example.com/clips/9?x=1' : id === 'd' ? 'web:https://x.com/hiyaa/status/222' : '' });
+        ({ id, name, src: 'samples/' + file, thumb: '', size, duration, width: w, height: h, added: now - ago, trashed: false, kind: 'video', source: id === 'a' ? 'x:111:0' : id === 'c' ? 'web:https://www.example.com/clips/9?x=1' : id === 'd' ? 'web:https://x.com/hiyaa/status/222' : '' });
       fake = [mk('a', 'tutorial part 2', 'sample-wide.mp4', 212e6, 6, 480, 270, 3600),
               mk('b', 'waves to study to', 'sample-tall.mp4', 96e6, 4, 360, 640, 7200),
               mk('c', 'forest walk', 'sample-wide.mp4', 61e6, 6, 480, 270, day * 1.2),
               mk('d', 'city at night', 'sample-tall.mp4', 33e6, 4, 360, 640, day * 1.4),
-              mk('e', 'desert drive', 'sample-wide.mp4', 120e6, 6, 480, 270, day * 4)];
+              mk('e', 'desert drive', 'sample-wide.mp4', 120e6, 6, 480, 270, day * 4),
+              { id: 'p', name: 'bunny', src: 'img/icon-pink.png', thumb: 'img/icon-pink.png', size: 48e3, duration: 0, width: 1024, height: 1024, added: now - 5000, trashed: false, kind: 'image', source: 'web:https://example.com/pictures' }];
       if (location.hash === '#empty') fake = [];
     }
     const pick = ids => fake.filter(v => ids.includes(v.id));
@@ -119,7 +120,7 @@
           if (/fail/.test(a.url) && got >= 20e6) { clearInterval(timers[a.id]); window.__native.event('download', { id: a.id, state: 'failed', reason: 'no internet' }); }
           else if (got >= total) {
             clearInterval(timers[a.id]);
-            fake.push({ id: a.id, name: a.name, src: 'samples/sample-wide.mp4', thumb: '', size: total, duration: 6, width: 480, height: 270, added: Date.now() / 1000, trashed: false, source: a.source });
+            fake.push({ id: a.id, name: a.name, src: 'samples/sample-wide.mp4', thumb: '', size: total, duration: 6, width: 480, height: 270, added: Date.now() / 1000, trashed: false, source: a.source, kind: /\.(png|jpe?g|gif|webp)(\?|$)|pbs\.twimg\.com/.test(a.url) ? 'image' : 'video' });
             window.__native.event('download', { id: a.id, state: 'done' }); window.__native.event('library', null);
           } else window.__native.event('download', { id: a.id, state: 'loading', received: got, total });
         }, 120);

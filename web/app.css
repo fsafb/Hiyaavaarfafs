@@ -143,6 +143,8 @@ input:focus{box-shadow:0 0 0 2px var(--accent)}input::placeholder{color:#8a7982}
 .sw,.sw::after{transition:background-color .25s ease,left .25s var(--out)}
 /* the list stays underneath; the player slides up over it and back down */
 #player{z-index:5;background:#000}
+#picView{position:fixed;inset:0;z-index:5;background:#000;display:grid;place-items:center}#picView[hidden]{display:none}
+#picImg{max-width:100%;max-height:100%;object-fit:contain}#picClose{position:absolute;right:14px;top:calc(var(--st) + 8px)}
 #player.on{animation:viewUp .46s var(--out)}
 #player.leaving{animation:viewAway .26s cubic-bezier(.4,0,.8,.4) forwards;pointer-events:none;overflow:hidden}
 @keyframes viewUp{from{transform:translateY(100%)}}

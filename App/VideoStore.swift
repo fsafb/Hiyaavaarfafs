@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import ImageIO
 import UIKit
 
 /// One video in the private list.
@@ -25,6 +26,13 @@ final class VideoStore: @unchecked Sendable {
     static let didChange = Notification.Name("HiyaaLibraryChanged")
 
     struct Stashed { let id: String; let dest: URL; let name: String }
+
+    /// Pictures live in the same list as videos; what a file is, is told by its ending.
+    static let pictureTypes: [String: String] = ["image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/heic": "heic"]
+    static func isPicture(_ file: String) -> Bool {
+        let ending = (file as NSString).pathExtension.lowercased()
+        return ending == "jpeg" || pictureTypes.values.contains(ending)
+    }
 
     let baseDir: URL            // the web view may read everything in here
     let videosDir: URL
@@ -61,7 +69,8 @@ final class VideoStore: @unchecked Sendable {
         items.filter { $0.trashedAt == nil }.map { v in
             ["id": v.id, "name": v.name, "src": videosDir.appendingPathComponent(v.file).absoluteString,
              "thumb": v.hasThumb ? thumbsDir.appendingPathComponent(v.id + ".jpg").absoluteString : "",
-             "size": v.size, "duration": v.duration, "width": v.width, "height": v.height, "added": v.added, "source": v.source ?? "", "folder": v.folder ?? ""]
+             "size": v.size, "duration": v.duration, "width": v.width, "height": v.height, "added": v.added, "source": v.source ?? "", "folder": v.folder ?? "",
+             "kind": VideoStore.isPicture(v.file) ? "image" : "video"]
         }
     }
 
@@ -188,6 +197,24 @@ final class VideoStore: @unchecked Sendable {
     private func probe(id: String, url: URL) {
         let thumbURL = thumbsDir.appendingPathComponent(id + ".jpg")
         Task.detached(priority: .utility) {
+            if VideoStore.isPicture(url.lastPathComponent) {         // a picture: its size, and a small copy of it for the list
+                var result = (0.0, 0, 0, false)
+                if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+                    if let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
+                        result.1 = (facts[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+                        result.2 = (facts[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+                    }
+                    let small: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                  kCGImageSourceThumbnailMaxPixelSize: 480]
+                    if let made = CGImageSourceCreateThumbnailAtIndex(source, 0, small as CFDictionary),
+                       let data = UIImage(cgImage: made).jpegData(compressionQuality: 0.8) {
+                        result.3 = (try? data.write(to: thumbURL, options: .atomic)) != nil
+                    }
+                }
+                let found = result
+                await MainActor.run { VideoStore.shared.finishProbe(id: id, result: found) }
+                return
+            }
             let asset = AVURLAsset(url: url)
             var duration = 0.0
             var width = 0

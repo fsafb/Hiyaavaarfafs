@@ -5,7 +5,7 @@
   var seen = {}, timer = null, lists = {}, parts = {}, queue = [], busy = false, sent = 0;
   // The post a video sits in: on X and other feeds each post is an <article>, and its date is the link to the post.
   // For a hidden address nobody says which video it is: the one that plays, or else the first one on the screen.
-  function home(v) {
+  function home(v) {                                    // v: a video or any other part of the post; nothing: see above
     var all = v ? [] : document.querySelectorAll('video'), i, r;
     for (i = 0; i < all.length && !v; i++) if (!all[i].paused) v = all[i];
     for (i = 0; i < all.length && !v; i++) { r = all[i].getBoundingClientRect(); if (r.height > 0 && r.bottom > 0 && r.top < innerHeight) v = all[i]; }
@@ -18,6 +18,23 @@
     var d = v && isFinite(v.duration) ? v.duration : 0;
     webkit.messageHandlers.hiyaaPage.postMessage({ src: src, w: v && v.videoWidth || 0, h: v && v.videoHeight || 0, d: d, page: location.href, post: home(v), title: document.title, poster: v && v.poster || '' });
   }
+  // The picture a finger rests on, for "Save picture" in the menu of a long press: the <img> itself, the one inside the
+  // link or frame that was touched, or a picture painted as a background. Small ones (icons, faces in a row) don't count.
+  function pictureAt(t) {
+    if (!t || !t.closest) return '';
+    var box = t.closest('a, figure, picture, [role=link]'), im = t.tagName === 'IMG' ? t : box && box.querySelector('img'), src = '';
+    if (im && im.getBoundingClientRect().width >= 80) src = im.currentSrc || im.src || '';
+    if (!src && t.getBoundingClientRect().width >= 80) {
+      var bg = /url\(["']?([^"')]+)["']?\)/.exec(getComputedStyle(t).backgroundImage || '');
+      if (bg) try { src = new URL(bg[1], location.href).href; } catch (e) {}
+    }
+    return /^https?:/.test(src) ? src : '';
+  }
+  document.addEventListener('touchstart', function (e) {   // told every time, also "none": the app must never keep an old picture
+    var src = pictureAt(e.target);
+    webkit.messageHandlers.hiyaaPage.postMessage({ touch: src, post: src ? home(e.target) : '', page: location.href, title: document.title });
+  }, { capture: true, passive: true });
+
   function report(v) {
     var s = v.currentSrc || v.src || '';
     if (!s) { var c = v.querySelector('source[src]'); if (c) s = c.src; }

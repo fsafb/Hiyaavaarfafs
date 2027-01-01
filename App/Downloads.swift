@@ -11,7 +11,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
         let id: String
         let name: String
         let source: String?
-        let ext: String
+        var ext: String
         let request: URLRequest
         let cookies: [HTTPCookie]
         var lastUpdate = 0.0
@@ -48,7 +48,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
     /// A video that is one file. "headers" and "cookies" make the request look like the page that showed the video.
     func start(id: String, url: URL, name: String, source: String?, headers: [String: String] = [:], cookies: [HTTPCookie] = []) {
         guard mayStart(id) else { return }
-        let known = ["mp4", "mov", "m4v"]
+        let known = ["mp4", "mov", "m4v", "jpeg"] + VideoStore.pictureTypes.values
         let ext = known.contains(url.pathExtension.lowercased()) ? url.pathExtension.lowercased() : "mp4"
         var request = URLRequest(url: url)
         headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
@@ -138,11 +138,14 @@ final class Downloads: NSObject, URLSessionDownloadDelegate {
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard var job = jobs[downloadTask.taskIdentifier] else { return }
+        if let ending = VideoStore.pictureTypes[downloadTask.response?.mimeType?.lowercased() ?? ""] { job.ext = ending }     // X's picture links carry no ending
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
         if !(200..<300).contains(status) {
             job.problem = "the server said no (\(status))"   // an error page, not a video
         } else if downloadTask.response?.mimeType?.hasPrefix("text/") == true {
             job.problem = "the website sent a page instead of the video"
+        } else if let kind = downloadTask.response?.mimeType?.lowercased(), kind.hasPrefix("image/"), VideoStore.pictureTypes[kind] == nil {
+            job.problem = "this kind of picture can't be saved"
         } else if let stashed = VideoStore.shared.stash(location, move: true, name: job.name, ext: job.ext) {
             // the temporary file is gone when this method returns, so it was taken over right here
             VideoStore.shared.register(stashed, source: job.source)

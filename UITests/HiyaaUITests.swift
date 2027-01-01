@@ -105,6 +105,25 @@ final class HiyaaUITests: XCTestCase {
         thing("Back")?.tap()
         result("the app's own Back button works over the website", thing("Test page", wait: 15) != nil)
 
+        // ---- a long press on a picture offers "Save picture", and the picture arrives in the app ----
+        if let shown = thing("Test picture") {
+            shown.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.3)
+            let save = app.buttons["Save picture"]
+            if save.waitForExistence(timeout: 6) {
+                picture("ui-1b-picture-menu")
+                save.tap()
+                result("a long press on a website's picture saves it", starts("Saved:", wait: 20) != nil)
+                picture("ui-1c-picture-saved")
+            } else {
+                picture("ui-1b-picture-menu")
+                result("a long press on a website's picture saves it", false, "the menu had no \"Save picture\"")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()      // close whatever menu did come
+            }
+            sleep(2)
+        } else {
+            result("a long press on a website's picture saves it", false, "the picture was not found on the page")
+        }
+
         let field = app.textFields.matching(NSPredicate(format: "placeholderValue == %@ OR label == %@", "type here", "type here")).firstMatch
         if field.waitForExistence(timeout: 8) {
             press(field)

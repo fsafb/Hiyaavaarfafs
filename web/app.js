@@ -6,7 +6,10 @@
   // ---------- data ----------
   const SORTS = { new: ['Newest', (a, b) => b.added - a.added], old: ['Oldest', (a, b) => a.added - b.added], big: ['Biggest', (a, b) => b.size - a.size],
                   long: ['Longest', (a, b) => b.duration - a.duration], name: ['Name', (a, b) => a.name.localeCompare(b.name)] };
-  let items = [], sort = Store.get('sort', 'new'), selecting = false, tab = 'list', folder = '';      // folder '' is the main list
+  let all = [], items = [], sort = Store.get('sort', 'new'), selecting = false, tab = 'list', folder = '';      // folder '' is the main list
+  // Videos and pictures share one list, its folders and its trash; the tab decides which of the two "items" holds.
+  const pics = () => tab === 'pics';
+  const choose = () => { items = all.filter(v => (v.kind === 'image') === pics()); };
   if (!SORTS[sort]) sort = 'new';
   const sel = new Set();
   const inFolder = f => items.filter(v => (v.folder || '') === f);
@@ -16,7 +19,8 @@
 
   const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e7 ? Math.round(b / 1e6) + ' MB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.round(b / 1e3) + ' KB';
   const dur = t => { t = Math.round(t || 0); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
-  const count = n => n + (n === 1 ? ' video' : ' videos');
+  const count = n => n + (pics() ? (n === 1 ? ' picture' : ' pictures') : (n === 1 ? ' video' : ' videos'));
+  const things = n => n + (n === 1 ? ' item' : ' items');                 // where videos and pictures are counted together
   function when(ts) {
     const d = new Date(ts * 1000), now = new Date(), day = 86400000;
     const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / day);
@@ -50,27 +54,31 @@
     });
     const none = !items.length, dl = tab === 'dl';
     $('vScroll').hidden = dl; $('dScroll').hidden = !dl; $('tabsWrap').hidden = !root;
-    $('tabs').children[0].textContent = 'Videos' + (items.length ? ' ' + items.length : '');
+    const np = all.filter(v => v.kind === 'image').length, nv = all.length - np;
+    $('tabs').querySelector('[data-v=list]').textContent = 'Videos' + (nv ? ' ' + nv : ''); $('tabs').querySelector('[data-v=pics]').textContent = 'Pictures' + (np ? ' ' + np : '');
+    $('empty').querySelector('h2').textContent = pics() ? 'No pictures yet' : 'No videos yet';
+    $('empty').querySelector('p').textContent = pics() ? 'Hold your finger on a picture on a website, then tap “Save picture”.' : 'Add a video from your phone to start.';
+    $('emptyAdd').hidden = pics(); $('playAllBtn').hidden = pics();
     $('tabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
     $('empty').hidden = !none; $('folderEmpty').hidden = root || list.length > 0;
-    $('stor').hidden = none || !root; $('addBtn').hidden = none || dl || selecting; $('vActions').hidden = none || selecting || dl;
+    $('stor').hidden = none || !root; $('addBtn').hidden = none || dl || selecting || pics(); $('vActions').hidden = none || selecting || dl;
     $('sActions').hidden = !selecting; $('act').hidden = !selecting;
     $('videos').classList.toggle('selecting', selecting);
-    $('vTitle').textContent = selecting ? sel.size + ' selected' : root ? 'Videos' : folder;
+    $('vTitle').textContent = selecting ? sel.size + ' selected' : root ? (pics() ? 'Pictures' : 'Videos') : folder;
     $('vBack').hidden = selecting || (root && !$('videos').classList.contains('page'));
     $('sortBtn').innerHTML = I('sort', 's') + SORTS[sort][0];
     ['shareBtn', 'playAllBtn', 'moveBtn', 'deleteBtn'].forEach(id => { $(id).disabled = !sel.size; });
     $('allBtn').textContent = list.length && sel.size === list.length ? 'None' : 'All';
   }
   async function refresh() {
-    items = await Native.call('list') || [];
+    all = await Native.call('list') || []; choose();
     [...sel].forEach(id => { if (!items.some(v => v.id === id)) sel.delete(id); });
     if (folder && !folders().includes(folder)) folder = '';
     render();
     const st = await Native.call('storage');
     if (st && st.used != null) { $('storText').textContent = size(st.used) + ' used'; $('storBar').style.width = Math.max(2, st.used / (st.used + st.free) * 100) + '%'; }
     const tn = st && st.trashCount || 0;
-    $('trash').hidden = !tn || folder !== ''; $('trashText').textContent = 'Trash: ' + count(tn) + ', ' + size(st && st.trashBytes || 0);
+    $('trash').hidden = !tn || folder !== ''; $('trashText').textContent = 'Trash: ' + things(tn) + ', ' + size(st && st.trashBytes || 0);
   }
   Native.on('library', refresh);
   Native.on('importing', d => toast('Adding ' + count(d.count).replace(/s?$/, m => m + '…'), null, 120000));   // big videos from Photos take a while
@@ -82,6 +90,7 @@
     const id = b.dataset.id, v = items.find(x => x.id === id); if (!v) return;
     if (selecting) { sel.has(id) ? sel.delete(id) : sel.add(id); render(); return; }
     if (e.target.closest('.dots')) { itemMenu(v); return; }
+    if (v.kind === 'image') { $('picImg').src = v.src; $('picImg').alt = v.name; $('picView').hidden = false; return; }
     const list = sorted(); Player.open(list, list.findIndex(x => x.id === id), { loop: true });   // this one repeats; double-tap moves to its neighbours
   });
   function itemMenu(v) {
@@ -89,10 +98,10 @@
     const post = /^x:(\d+):/.exec(v.source || ''), from = /^web:(https?:\/\/.+)/.exec(v.source || '');      // saved from a post link / with the arrow on a website
     option(list, 'check', 'Select', '', () => { UI.closeSheets(); setSelecting(true); sel.add(v.id); render(); });
     option(list, 'pen', 'Rename', '', async () => {
-      const name = await UI.ask('Rename video', v.name, 'Save');
+      const name = await UI.ask(v.kind === 'image' ? 'Rename picture' : 'Rename video', v.name, 'Save');
       if (name && name !== v.name) { await Native.call('rename', { id: v.id, name }); refresh(); }
     });
-    option(list, 'cut', 'Edit', 'Cut the start and the end' + (window.Premium && !Premium.active() ? ' · Premium' : ''), () => { if (window.Premium) Premium.trim(v); });
+    if (v.kind !== 'image') option(list, 'cut', 'Edit', 'Cut the start and the end' + (window.Premium && !Premium.active() ? ' · Premium' : ''), () => { if (window.Premium) Premium.trim(v); });
     option(list, 'folder', 'Move', v.folder ? 'In "' + v.folder + '"' : '', () => moveSheet([v.id]));
     option(list, 'share', 'Share', '', () => { UI.closeSheets(); Native.call('share', { ids: [v.id] }); });
     if (post) option(list, 'link', 'Open post on X', '', () => { UI.closeSheets(); UI.openUrl('https://x.com/i/status/' + post[1]); });
@@ -127,13 +136,12 @@
     option(list, 'pen', 'Rename folder', '', async () => {
       const to = await UI.ask('Rename folder', name, 'Save'); if (!to || to === name) return;
       if (folders().includes(to)) { toast('A folder with that name already exists.'); return; }
-      const ids = inFolder(name).map(v => v.id); if (ids.length) await Native.call('move', { ids, folder: to });
+      const ids = all.filter(v => v.folder === name).map(v => v.id); if (ids.length) await Native.call('move', { ids, folder: to });
       saveFolders(folders().map(n => n === name ? to : n).filter((n, i, a) => a.indexOf(n) === i)); refresh();
     });
-    option(list, 'trash', 'Delete folder', 'Its videos go back to the main list', async () => {
-      const n = inFolder(name).length;
-      if (!await UI.confirm('Delete the folder "' + name + '"?', n ? 'Its ' + count(n) + ' will not be deleted. They go back to the main list.' : 'The folder is empty.', 'Delete folder')) return;
-      const ids = inFolder(name).map(v => v.id); if (ids.length) await Native.call('move', { ids, folder: '' });
+    option(list, 'trash', 'Delete folder', 'What is in it goes back to the main list', async () => {
+      const ids = all.filter(v => v.folder === name).map(v => v.id), n = ids.length;
+      if (!await UI.confirm('Delete the folder "' + name + '"?', n ? 'Its ' + things(n) + ' will not be deleted. They go back to the main list.' : 'The folder is empty.', 'Delete folder')) return; if (ids.length) await Native.call('move', { ids, folder: '' });
       saveFolders(Store.get('folders', []).filter(x => x !== name)); refresh();
     }, 'red');
     UI.openSheet('itemSheet');
@@ -160,7 +168,7 @@
   }
   $('trash').onclick = openTrash;
   $('trashEmpty').onclick = async () => {
-    if (await UI.confirm('Empty the trash?', 'The deleted videos are removed for good. This can\'t be undone.', 'Delete for good')) { await Native.call('emptyTrash'); await refresh(); toast('Trash emptied'); }
+    if (await UI.confirm('Empty the trash?', 'Everything in it is removed for good. This can\'t be undone.', 'Delete for good')) { await Native.call('emptyTrash'); await refresh(); toast('Trash emptied'); }
     else openTrash();
   };
 
@@ -170,7 +178,9 @@
   $('emptyBunny').innerHTML = Bunny.sleeping();
   const addIcons = { link: 'clip', files: 'doc', photos: 'img' };
   $('addSheet').querySelectorAll('.opt').forEach(b => { b.querySelector('em').innerHTML = I(addIcons[b.dataset.a]); b.insertAdjacentHTML('beforeend', I('chev', 's')); });
-  UI.setTab = t => { tab = t; folder = ''; if (selecting) setSelecting(false); else render(); };
+  UI.setTab = t => { tab = t; folder = ''; choose(); if (selecting) setSelecting(false); else render(); };
+  $('picView').onclick = () => { $('picView').hidden = true; $('picImg').removeAttribute('src'); };      // a tap anywhere closes the picture
+  $('picClose').innerHTML = I('x');
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) UI.setTab(b.dataset.v); });
   $('selectBtn').onclick = () => setSelecting(true);
   $('cancelBtn').onclick = () => setSelecting(false);
@@ -284,19 +294,20 @@
     }
     else if (h === 'selftest') {                         // checks the iPhone side and writes the result where the build can read it
       const out = [], ok = (name, pass, extra) => out.push((pass ? 'PASS ' : 'FAIL ') + name + (extra ? ' — ' + extra : ''));
-      const a = await Native.call('list'); ok('list returns videos', Array.isArray(a) && a.length > 0, 'count ' + (a && a.length));
+      const vids = async () => (await Native.call('list') || []).filter(v => v.kind !== 'image');      // a saved picture has no length to check
+      const a = await vids(); ok('list returns videos', Array.isArray(a) && a.length > 0, 'count ' + (a && a.length));
       if (a && a.length) {
         ok('video has a file address', typeof a[0].src === 'string' && a[0].src.length > 0, a[0].src);
-        await Native.call('trash', { ids: [a[0].id] }); const b = await Native.call('list'); ok('trash hides a video', b.length === a.length - 1);
+        await Native.call('trash', { ids: [a[0].id] }); const b = await vids(); ok('trash hides a video', b.length === a.length - 1);
         const t = await Native.call('storage'); ok('trash is counted', t.trashCount === 1 && t.trashBytes > 0, JSON.stringify(t));
-        await Native.call('restore', { ids: [a[0].id] }); const c = await Native.call('list'); ok('undo brings it back', c.length === a.length);
-        await new Promise(r => setTimeout(r, 2500)); const d = await Native.call('list');
+        await Native.call('restore', { ids: [a[0].id] }); const c = await vids(); ok('undo brings it back', c.length === a.length);
+        await new Promise(r => setTimeout(r, 2500)); const d = await vids();
         ok('duration was read', d.every(v => v.duration > 0), d.map(v => v.duration).join(', '));
         ok('thumbnails were made', d.every(v => v.thumb), d.map(v => v.thumb).join(', '));
       }
       let events = 0; Native.on('library', () => events++);
       await Native.call('poke'); await new Promise(r => setTimeout(r, 500)); ok('the list hears about changes', events > 0);
-      const long = (await Native.call('list')).sort((x, y) => y.duration - x.duration)[0];
+      const long = (await vids()).sort((x, y) => y.duration - x.duration)[0];
       if (long) {                                          // the real player, with the boost engine in the sound path
         const T = Player._test, v = $('video');
         Player.open([long], 0); await new Promise(r => setTimeout(r, 4000));
@@ -310,9 +321,9 @@
       }
       if (long) {                                          // cutting a video shorter (the Premium feature), on the real iPhone side
         const cut = await Native.call('trim', { id: long.id, start: 1, end: 3 });
-        const made = cut && cut.ok ? await (async () => { for (let i = 0; i < 20; i++) { const v = (await Native.call('list')).find(x => x.id === cut.id); if (v && v.duration > 0) return v; await new Promise(r => setTimeout(r, 400)); } return null; })() : null;
+        const made = cut && cut.ok ? await (async () => { for (let i = 0; i < 20; i++) { const v = (await vids()).find(x => x.id === cut.id); if (v && v.duration > 0) return v; await new Promise(r => setTimeout(r, 400)); } return null; })() : null;
         ok('cutting saves a new, shorter clip', !!made && Math.abs(made.duration - 2) < 0.3 && made.name === long.name + ' (cut)' && !!made.thumb, made ? made.name + ', ' + made.duration.toFixed(2) + ' s of ' + long.duration + ' s' : JSON.stringify(cut));
-        ok('the original is still there', (await Native.call('list')).some(x => x.id === long.id && x.duration === long.duration));
+        ok('the original is still there', (await vids()).some(x => x.id === long.id && x.duration === long.duration));
         if (made) { await Native.call('trash', { ids: [made.id] }); await Native.call('purge', { ids: [made.id] }); }   // the later screens expect the two sample clips
       }
       if (long) {                                          // the trim screen itself: is the right picture on screen?

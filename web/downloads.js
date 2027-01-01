@@ -119,7 +119,7 @@
   let drawn = null;
   function draw() {
     const list = [...jobs.values()];
-    $('tabs').children[1].textContent = 'Downloading' + (list.length ? ' ' + list.length : ''); $('bDown').classList.toggle('dot', list.length > 0);
+    $('tabs').querySelector('[data-v=dl]').textContent = 'Downloading' + (list.length ? ' ' + list.length : ''); $('bDown').classList.toggle('dot', list.length > 0);
     $('dlList').hidden = !list.length; $('dlNone').hidden = !!list.length;
     // The rows are only built anew when a download comes, goes or fails. Progress arrives many times a second, and a
     // Stop button that is replaced under the finger never gets its tap.
@@ -240,7 +240,22 @@
     UI.toast('Download started: ' + name);
     send(job);
   }
+  // X hands out small copies of a picture; "orig" is the one as it was uploaded.
+  function largest(u) {
+    if (!/^https:\/\/pbs\.twimg\.com\/media\//.test(u)) return u;
+    if (/[?&]name=/.test(u)) return u.replace(/([?&]name=)[^&#]*/, '$1orig');
+    if (/\?/.test(u)) return u + '&name=orig';
+    return u.replace(/:(thumb|small|medium|large|orig)$/, '') + ':orig';
+  }
+  function picture(d) {                                  // "Save picture" in the menu of a long press on a website
+    const name = (d.title || 'Picture').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Picture';
+    const job = { id: 'd' + Date.now() + '-' + (++seq), name, thumb: d.src, url: largest(d.src), source: 'web:' + (d.post || d.page), state: 'loading', received: 0, total: 0, reason: '', referer: d.page };
+    jobs.set(job.id, job); draw();
+    UI.toast('Saving picture…');
+    send(job);
+  }
+  Native.on('savePicture', picture);
   const send = j => Native.call('download', { id: j.id, url: j.url, name: j.name, source: j.source, referer: j.referer || '', pieces: !!j.pieces, audio: j.audio || '' });
 
-  window.Downloads = { get, paste, fromSite, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs } };
+  window.Downloads = { get, paste, fromSite, active: () => jobs.size > 0, TEST_POST: 'https://x.com/RafaelNadal/status/1844308861492318594', _test: { parsePost, collect, lookUp, jobs, largest, picture } };
 })();
