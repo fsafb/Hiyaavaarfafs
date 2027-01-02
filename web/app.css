@@ -160,8 +160,8 @@ input:focus{box-shadow:0 0 0 2px var(--accent)}input::placeholder{color:#8a7982}
 .ap .al{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:#71767b;font-size:13px}.ap .al .ic{width:14px;height:14px}
 #picView{position:fixed;inset:0;z-index:5;background:#000;display:grid;place-items:center}#picView[hidden]{display:none}
 #picImg{max-width:100%;max-height:100%;object-fit:contain}#picClose{position:absolute;right:14px;top:calc(var(--st) + 8px)}
-#player.on{animation:viewUp .46s var(--out)}
-#player.leaving{animation:viewAway .26s cubic-bezier(.4,0,.8,.4) forwards;pointer-events:none;overflow:hidden}
+#player.on{animation:viewUp .41s var(--out)}
+#player.leaving{animation:viewAway .16s cubic-bezier(.4,0,.8,.4) forwards;pointer-events:none;overflow:hidden}
 @keyframes viewUp{from{transform:translateY(100%)}}
 @keyframes viewAway{to{transform:scale(.1);opacity:0;border-radius:60px}}
 /* player bars: higher top bar, smaller play button, bigger bottom bar that sits higher; they ease in instead of popping */

@@ -38,7 +38,7 @@
       const p = $('player');
       clearTimeout(leaveTimer); p.classList.remove('leaving');
       if (id === 'player') p.classList.add('on');
-      else if (p.classList.contains('on')) { p.classList.add('leaving'); leaveTimer = setTimeout(() => { p.classList.remove('on', 'leaving'); UI.onLayers(); if (done) done(); }, 260); }
+      else if (p.classList.contains('on')) { p.classList.add('leaving'); leaveTimer = setTimeout(() => { p.classList.remove('on', 'leaving'); UI.onLayers(); if (done) done(); }, 160); }       // as long as the leaving animation in app.css
       UI.onLayers();
     },
     // Full pages (videos, tabs, settings …) come up from below over the browser.
