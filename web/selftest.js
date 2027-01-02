@@ -54,6 +54,7 @@ window.SelfTestWeb = async function (SITE) {
     const backTo = await until(async () => { const x = await state(); return x.id === fromId ? x : null; }, 8000);
     ok('Back in a tab that a page opened returns to the tab it came from and closes the new one', !!opened && !!backTo && !backTo.home && backTo.title === 'Hiyaa test page' && (await Native.call('tabs')).length === tabsBefore,
       (opened ? 'new tab opened' : 'no new tab') + ', then on: ' + J(await state()).slice(0, 160) + ', tabs ' + (await Native.call('tabs')).length + ' (before ' + tabsBefore + ')');
+    await Native.call('go', { text: SITE + 'opener.html' }); await loaded('Opener'); await wait(600);      // the next checks start from the opener page again (its pale yellow is looked for)
     await Native.call('tabOpen', { url: SITE + 'tapped.html' }); s = await loaded('Tapped');
     let tabs = await Native.call('tabs');
     ok('a second tab opens', !!s && tabs.length === before + 1 && tabs.filter(t => t.active).length === 1, tabs.map(t => t.title).join(' | '));

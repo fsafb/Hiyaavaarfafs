@@ -210,7 +210,19 @@
     // The playing notes when the first picture came ("head"), and the preview never rests before that.
     const mine = clip; priming = true; head = 0; restops = 0;
     const eye = { n: 0, first: -1, at: -1 };               // pictures put on screen so far, the moment of the first and of the newest one
-    const look = (now, m) => { if (!eye.n++) eye.first = m.mediaTime; eye.at = m.mediaTime; if (priming && clip === mine) tv.requestVideoFrameCallback(look); };
+    let caught = 0;
+    const look = (now, m) => {
+      if (!eye.n++) eye.first = m.mediaTime; eye.at = m.mediaTime;
+      if (clip !== mine) return;
+      // Later too: it counts as stopped, yet its pictures run ahead of where it stands. The stop got lost after all:
+      // started and stopped anew (without sound), and back to its place. At most six times, in case a report was only late.
+      if (!priming && tv.paused && !tv.seeking && m.mediaTime - tv.currentTime > 0.3 && caught < 6) {
+        caught++; restops++;
+        const at = tv.currentTime, loud = !tv.muted; tv.muted = true;
+        tv.play().catch(() => {}).then(() => { if (clip !== mine) return; tv.pause(); tv.currentTime = at; if (loud) tv.muted = false; });
+      }
+      tv.requestVideoFrameCallback(look);
+    };
     if (tv.requestVideoFrameCallback) tv.requestVideoFrameCallback(look);
     tv.muted = true;
     tv.play().catch(() => {});
