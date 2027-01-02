@@ -1,0 +1,94 @@
+PASS a website opens in a tab — http://localhost:8777/page.html
+PASS the video on the page is found, with its size — [{"h":180,"page":"http://localhost:8777/page.html","post":"","d":3,"w":320,"title":"Hiyaa test page","about":{},"src":"http://localhost:8777/clip.mp4","poster":""}]
+PASS the blocking lists are ready — 15 lists
+     rules-ads-0base-49: ready
+     rules-ads-1easylist-look0-49: ready
+     rules-ads-1easylist-look1-49: ready
+     rules-ads-1easylist-net0-49: ready
+     rules-ads-1easylist-net1-49: ready
+     rules-ads-1easylist-net2-49: ready
+     rules-ads-1easylist-net3-49: ready
+     rules-ads-2privacy-net0-49: ready
+     rules-ads-2privacy-net1-49: ready
+     rules-ads-2privacy-net2-49: ready
+     rules-ads-2privacy-net3-49: ready
+     rules-cookies-0base-49: ready
+     rules-cookies-1fanboy-look0-49: ready
+     rules-cookies-1fanboy-look1-49: ready
+     rules-cookies-1fanboy-net0-49: ready
+PASS an ad box on the page is hidden — none
+PASS a request to an ad company is stopped — blocked
+PASS a cookie banner is hidden
+PASS the page behind the banner can scroll again — auto
+PASS "Ad block off for this site" shows the box again — block, the ad company's script: loaded
+PASS a window that goes to an advertising network is stopped and you are told — ["Blocked a pop-up"]
+PASS a window a page opens after a tap becomes a tab — Opener | http://localhost:8777/window.html
+PASS the window can talk to its page, and when it closes itself you are back on that page — got: hello from the window
+PASS such a window leaves nothing in the history
+PASS Back in a tab that a page opened returns to the tab it came from and closes the new one — new tab opened, then on: {"id":"c05bfbc6-8182-4953-810f-9c677c196af1","privateCount":0,"adsOff":false,"url":"http://localhost:8777/page.html","host":"localhost","hasPage":true,"title":", tabs 1 (before 1)
+PASS a second tab opens — Opener | Tapped
+PASS the tab overview gets a picture of the page — file:///Users/runner/Library/Developer/CoreSimulator/Devices/8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F/data/Containers/Data/Application/F72816C9-120D-4988-82C1-053961276578/Library/Application%20Support/Hiyaa/thumbs/tab-91a3ada3-6860-4394-8d44-8dc8981a0115.jpg?t=17988708952
+PASS a tab that is left keeps a picture of how it looked — 516 of 576 points have the pale yellow of that page
+PASS closing it keeps it under "recently closed" — {"url":"http://localhost:8777/tapped.html","title":"Tapped"}
+PASS and it can be brought back
+PASS back returns to the page before — http://localhost:8777/page.html
+PASS home shows the start page, and the website is still there afterwards — [true,false,"http://localhost:8777/page.html"]
+PASS visited pages are in the history — {"title":"Tapped","url":"http://localhost:8777/tapped.html","time":1798870898.1463609}
+PASS a private tab leaves no history — history 8 -> 8
+PASS a jump into another app is stopped and you are told — ["Blocked a pop-up","Blocked a jump into another app"]
+PASS "Desktop site" asks for the big version, and switching it off goes back — Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Ap … | Mozilla/5.0 (iPhone; CPU iPhone OS 18_7  …
+PASS websites see Hiyaa as Safari — Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1
+PASS "Stop autoplay" keeps a video from starting by itself — without the switch paused = false, with it paused = true
+PASS "Keep music playing on websites" sets the sound of a website to mix with other apps — usual: auto, with the switch: ambient
+PASS the website ends exactly where the bar begins, with the full bar and with the small one — room above the full bar 622, page height 622 / with the small bar 748 / full again 622
+PASS the start page can be pulled even when it is not full — 751 > 750
+PASS the start page gets a picture for the tab overview — file:///Users/runner/Library/Developer/CoreSimulator/Devices/8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F/data/Containers/Data/Application/F72816C9-120D-4988-82C1-053961276578/Library/Application%20Support/Hiyaa/thumbs/tab-04438354-c6fd-4e83-a2f1-be4dc19168b0.jpg?t=17988709287
+PASS a video on a website stops when you go to the start page or to your videos — paused after start page: true, after videos list: true
+PASS the icon of a visited website is fetched and the history list can show it — fetched true, picture width 96, folder file:///Users/runner/Library/Developer/CoreSimulator/Devices/8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F/data/Containers/Data/Application/F72816C9-120D-4988-82C1-053961276578/Library/Application%20Support/Hiyaa/icons/
+NOTE icons of the search engines, fetched from the internet: google.com yes, duckduckgo.com yes, yandex.com yes
+PASS one entry of the history can be deleted — 11 -> 10
+PASS "Open in background tab" loads the page behind the current one — loaded: Tapped
+PASS a video in pieces is found on its page, once — ["http://localhost:8777/ts/master.m3u8"]
+PASS a player that hides its address is still caught, once — ["http://localhost:8777/cmaf/master.m3u8"]
+PASS qualities and length are read — {"variants":[{"url":"http://localhost:8777/ts/lo/index.m3u8","bandwidth":80000,"audio":"","h":90,"w":160},{"h":180,"w":320,"audio":"","bandwidth":220000,"url":"http://localhost:8777/ts/hi/index.m3u8"}],"duration":6}
+PASS a separate sound track is noticed — {"duration":6,"variants":[{"h":180,"w":320,"audio":"http://localhost:8777/cmaf/p_0.m3u8","bandwidth":217800,"url":"http://localhost:8777/cmaf/p_1.m3u8"}]}
+PASS a live stream is refused with a reason — {"error":"This is a live stream. It can't be saved."}
+PASS a protected video is refused with a reason — {"error":"This video is protected and can't be saved."}
+PASS a missing video says why — {"error":"Couldn't read this video (the server said no (404))."}
+PASS saves a video file from a website — done: 3.00 s, 320x180, 73751 bytes, picture yes, sound tracks 1, one file, first picture at 0.000 s
+PASS saves a video in pieces (TS) — done: 6.00 s, 320x180, 151092 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.000 s [picture 6.00 s, sound 5.99 s; export]
+PASS saves scrambled pieces (key and start value given) — done: 6.00 s, 320x180, 151092 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.000 s [picture 6.00 s, sound 5.99 s; export]
+PASS saves scrambled pieces (start value counted) — done: 6.00 s, 320x180, 151092 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.000 s [picture 6.00 s, sound 5.99 s; export]
+PASS saves MP4 pieces that sit in one file (byte ranges) — done: 6.08 s, 320x180, 150232 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.083 s [picture 6.08 s, sound 6.04 s; export]
+PASS saves two clips with a jump between them — done: 8.00 s, 320x180, 133993 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.000 s [picture 8.00 s, sound 8.03 s; export]
+PASS saves MP4 pieces with the sound from its own list — done: 6.08 s, 320x180, 150236 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.083 s [picture 6.08 s, sound 6.04 s; export]
+PASS pieces that claim 18 s in their headers are saved with the 6 s they hold — done: 6.08 s, 320x180, 150213 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.083 s [picture 6.08 s (the pieces claimed 24.08 s), sound 6.02 s (the pieces claimed 24.04 s); export]
+PASS the same pieces joined the old way, for comparison (liar-a) — done: 24.08 s, 320x180, 150252 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.083 s [picture 24.08 s, sound 24.04 s; export]
+PASS pieces that claim 18 s as their whole length are saved with the 6 s they hold — done: 6.08 s, 320x180, 150236 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.083 s [picture 6.08 s, sound 6.04 s; export]
+PASS the same pieces joined the old way, for comparison (liar-b) — done: 6.08 s, 320x180, 150236 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.083 s [picture 6.08 s, sound 6.04 s; export]
+PASS pieces that claim 18 s with their last picture and sound are saved with the 6 s they hold — done: 6.08 s, 320x180, 150236 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.083 s [picture 6.08 s (the pieces claimed 18.04 s), sound 6.11 s (the pieces claimed 18.04 s); export]
+PASS the same pieces joined the old way, for comparison (liar-c) — done: 18.04 s, 320x180, 150252 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.083 s [picture 18.04 s, sound 18.04 s; export]
+PASS saves TS pieces with the sound from its own list — done: 6.00 s, 320x180, 151160 bytes, picture yes, sound tracks 1, normal MP4, first picture at 0.000 s [picture 6.00 s, sound 5.99 s; export]
+PASS a web page instead of a video is refused — failed (the website sent a page instead of the video)
+PASS a missing piece list is refused — failed (the server said no (404))
+PASS a live stream is not saved — failed (This is a live stream. It can't be saved.)
+PASS a page with a video offers Hiyaa's player above the toolbar
+PASS the website's video plays in Hiyaa's player, with its sound — at 2.22 s, 320x180, sound level 47
+PASS a video the website keeps to its own page is refused, and the player closes again — refused 1 time(s)
+PASS a website's video in pieces plays in Hiyaa's player too — at 0.52 s, 320x180
+PASS a picture from a website is saved as a picture, with its size and a small copy — done: image, 32x32, 138 bytes, small copy yes, opens in the app at 32 wide
+PASS videos are still told apart from it
+PASS "Make smaller" converts a saved video: clearly smaller, same length and size of picture, still plays, same entry — 1721978 → 1208565 bytes (70 %), 32 progress reports, opens as 1280x720, 4.00 s
+PASS a download in pieces waits while paused and finishes after — paused (carries on), waited, then done: 6.00 s, 151092 bytes
+PASS a file download waits while paused and finishes after — paused (carries on), waited, then done: 3.00 s, 73751 bytes
+PASS a paused file download can be stopped — paused (carries on), waited, then cancelled
+PASS a paused download in pieces can be stopped — paused (carries on), waited, then cancelled
+PASS the trim screen brings up a video made from pieces, stops at its start and stands still (1 of 2) — ready after 1231 ms, position 0.000 s, last reported picture 0, pictures that came afterwards 0, stopped again 0 times
+     what the video did (ms after opening): 299 loadedmetadata, 326 volumechange, 326 play, 326 playing, 458 pause, 461 seeking, 535 seeked, 756 volumechange | pictures: 4 (300 ms: 0; 446 ms: 0.042; 496 ms: 0.083 … 496 ms: 0.083; 546 ms: 0)
+PASS the trim screen brings up a video made from pieces, stops at its start and stands still (2 of 2) — ready after 1211 ms, position 0.000 s, last reported picture 0, pictures that came afterwards 0, stopped again 0 times
+     what the video did (ms after opening): 110 loadedmetadata, 164 volumechange, 164 play, 164 waiting, 164 playing, 326 pause, 372 seeking, 377 seeked, 599 volumechange | pictures: 4 (162 ms: 0; 294 ms: 0.042; 365 ms: 0.083 … 365 ms: 0.083; 380 ms: 0)
+PASS a download in pieces can be stopped — cancelled
+PASS a video inside a post knows the post's own address, one outside has none — ["http://localhost:8777/post/123",""]
+PASS two videos on one page: the "Which video?" list shows a small still of each — still at 0.5 s | still at 1.5 s, site picture
+PASS closing that list stops the stills from loading
+PASS the app carries a second (black) icon and iOS allows swapping — {"name":"","can":true}

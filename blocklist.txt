@@ -1,0 +1,14 @@
+rules-ads-1easylist-net0: 15000 rules
+rules-ads-1easylist-net1: 15000 rules
+rules-ads-1easylist-net2: 15000 rules
+rules-ads-1easylist-net3: 12247 rules
+rules-ads-1easylist-look0: 4000 rules
+rules-ads-1easylist-look1: 1578 rules
+popups-1easylist: 56695 domains
+rules-ads-2privacy-net0: 15000 rules
+rules-ads-2privacy-net1: 15000 rules
+rules-ads-2privacy-net2: 15000 rules
+rules-ads-2privacy-net3: 6526 rules
+rules-cookies-1fanboy-net0: 562 rules
+rules-cookies-1fanboy-look0: 4000 rules
+rules-cookies-1fanboy-look1: 3226 rules

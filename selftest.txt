@@ -1,0 +1,25 @@
+PASS list returns videos — count 2
+PASS video has a file address — file:///Users/runner/Library/Developer/CoreSimulator/Devices/8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F/data/Containers/Data/Application/F72816C9-120D-4988-82C1-053961276578/Library/Application%20Support/Hiyaa/videos/ea433b77-c19d-4c3d-a28e-4b1b2354512a.mp4
+PASS trash hides a video
+PASS trash is counted — {"free":99929907200,"used":57244,"trashCount":1,"trashBytes":33682}
+PASS undo brings it back
+PASS duration was read — 4, 6
+PASS thumbnails were made — file:///Users/runner/Library/Developer/CoreSimulator/Devices/8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F/data/Containers/Data/Application/F72816C9-120D-4988-82C1-053961276578/Library/Application%20Support/Hiyaa/thumbs/ea433b77-c19d-4c3d-a28e-4b1b2354512a.jpg, file:///Users/runner/Library/Developer/CoreSimulator/Devices/8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F/data/Containers/Data/Application/F72816C9-120D-4988-82C1-053961276578/Library/Application%20Support/Hiyaa/thumbs/5eecbc3b-339b-4247-90a5-f6ee85feeb47.jpg
+PASS the list hears about changes
+PASS player plays with boost attached — 3.4 s played in 4 s, sound engine running, muted false
+PASS boost hears the video sound — level 65 of 255
+PASS the boost still carries the sound for the next video — level 65 of 255, sound engine running
+PASS cutting saves a new, shorter clip — sample-wide (cut), 2.00 s of 6 s
+PASS the original is still there
+PASS the trim preview shows the first picture — position 0.00 s, paused true, muted false, pictures put on screen at 0, 0.04, brightness 393
+PASS moving to another spot shows the picture of that moment — position 3.00 s, pictures put on screen at 0, 3, brightness 392
+NOTE a video that never played puts its first picture on screen by itself: no
+PASS Face ID answers — {"why":"none","ok":false}
+PASS buzz and pay sound are accepted
+PASS storage numbers — {"free":99992469504,"used":90926,"trashCount":0,"trashBytes":0}
+PASS a video actually plays
+PASS boost engine available
+PASS mixing with other audio available
+PASS clipboard check answers — {"has":false,"change":0}
+LIVE lookup ok — 1 video(s) by @RafaelNadal, choices: 720x1280 @2176000 ~77MB, 480x852 @950000 ~34MB, 320x568 @632000 ~22MB
+LIVE download ok — done, saved 9838237 bytes, 284.5 s, 320x568, picture yes
