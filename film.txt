@@ -1,0 +1,5 @@
+Note: No display specified. Defaulting to display: 39271262-E2E0-41BD-9372-D098DCE70839 (screenID: 1, name: LCD)
+Recording started
+Recording completed. Writing to disk.
+
+Wrote video to: /Users/runner/work/Hiyaavaarfafs/Hiyaavaarfafs/results/tabs.mov

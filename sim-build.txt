@@ -1,0 +1,3 @@
+** BUILD SUCCEEDED **
+/Users/runner/work/Hiyaavaarfafs/Hiyaavaarfafs/App/WebViewController.swift:298:34: warning: 'detectPatterns(for:completionHandler:)' was deprecated in iOS 15.0
+2027-01-02 06:12:27.910 appintentsmetadataprocessor[1756:8715] warning: Metadata extraction skipped. No AppIntents.framework dependency found.

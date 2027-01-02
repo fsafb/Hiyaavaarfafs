@@ -1,0 +1,25 @@
+PASS list returns videos — count 2
+PASS video has a file address — file:///Users/runner/Library/Developer/CoreSimulator/Devices/8AFB7C93-CDF6-4DBB-9703-0A5ECCC0FFBC/data/Containers/Data/Application/5D5E4E1C-32CE-476B-94DC-8EEA035FA2F1/Library/Application%20Support/Hiyaa/videos/f7ba509f-8de6-422e-a211-52c34314a1ff.mp4
+PASS trash hides a video
+PASS trash is counted — {"free":79418511360,"trashBytes":33682,"used":57244,"trashCount":1}
+PASS undo brings it back
+PASS duration was read — 4, 6
+PASS thumbnails were made — file:///Users/runner/Library/Developer/CoreSimulator/Devices/8AFB7C93-CDF6-4DBB-9703-0A5ECCC0FFBC/data/Containers/Data/Application/5D5E4E1C-32CE-476B-94DC-8EEA035FA2F1/Library/Application%20Support/Hiyaa/thumbs/f7ba509f-8de6-422e-a211-52c34314a1ff.jpg, file:///Users/runner/Library/Developer/CoreSimulator/Devices/8AFB7C93-CDF6-4DBB-9703-0A5ECCC0FFBC/data/Containers/Data/Application/5D5E4E1C-32CE-476B-94DC-8EEA035FA2F1/Library/Application%20Support/Hiyaa/thumbs/b7b4ee8c-c119-477c-ab2c-3d71410c0624.jpg
+PASS the list hears about changes
+PASS player plays with boost attached — 3.2 s played in 4 s, sound engine running, muted false
+PASS boost hears the video sound — level 65 of 255
+PASS the boost still carries the sound for the next video — level 65 of 255, sound engine running
+PASS cutting saves a new, shorter clip — sample-wide (cut), 2.00 s of 6 s
+PASS the original is still there
+PASS the trim preview shows the first picture — position 0.00 s, paused true, muted false, pictures put on screen at 0, 0.04, 0.08, 0, brightness 390
+PASS moving to another spot shows the picture of that moment — position 3.00 s, pictures put on screen at 3, brightness 392
+NOTE a video that never played puts its first picture on screen by itself: no
+PASS Face ID answers — {"ok":false,"why":"none"}
+PASS buzz and pay sound are accepted
+PASS storage numbers — {"trashBytes":0,"trashCount":0,"free":79410311168,"used":90926}
+PASS a video actually plays
+PASS boost engine available
+PASS mixing with other audio available
+PASS clipboard check answers — {"has":false,"change":0}
+LIVE lookup ok — 1 video(s) by @RafaelNadal, choices: 720x1280 @2176000 ~77MB, 480x852 @950000 ~34MB, 320x568 @632000 ~22MB
+LIVE download ok — done, saved 9838237 bytes, 284.5 s, 320x568, picture yes
