@@ -103,6 +103,7 @@
       const name = await UI.ask(v.kind === 'image' ? 'Rename picture' : 'Rename video', v.name, 'Save');
       if (name && name !== v.name) { await Native.call('rename', { id: v.id, name }); refresh(); }
     });
+    if (v.kind !== 'image') option(list, 'down', 'Make smaller', 'Converts it to HEVC · ' + size(v.size) + ' now', () => { UI.closeSheets(); shrink(v); });
     if (v.kind !== 'image') option(list, 'cut', 'Edit', 'Cut the start and the end' + (window.Premium && !Premium.active() ? ' · Premium' : ''), () => { if (window.Premium) Premium.trim(v); });
     option(list, 'folder', 'Move', v.folder ? 'In "' + v.folder + '"' : '', () => moveSheet([v.id]));
     option(list, 'share', 'Share', '', () => { UI.closeSheets(); Native.call('share', { ids: [v.id] }); });
@@ -121,6 +122,20 @@
     if (selecting) setSelecting(false);
     await refresh();
     toast(count(ids.length) + ' moved to trash. Kept for 30 days.', async () => { await Native.call('restore', { ids }); refresh(); });
+  }
+
+  // ---------- "Make smaller": the iPhone writes the video again as HEVC; the old file is only replaced by a clearly smaller one ----------
+  let shrinking = '';
+  Native.on('shrink', d => { if (d.id === shrinking) UI.toast('Making it smaller… ' + Math.round(d.progress * 100) + '%', null, 20000); });
+  async function shrink(v) {
+    if (shrinking) { UI.toast('One at a time: another video is still being made smaller.'); return; }
+    if (!await UI.confirm('Make “' + v.name + '” smaller?', 'It is converted to HEVC, which usually needs a third to a half less space and looks about the same. ' +
+      'The smaller video replaces this one. Keep Hiyaa open until it is done.', 'Make smaller')) return;
+    shrinking = v.id; UI.toast('Making it smaller… 0%', null, 20000);
+    const r = await Native.call('shrink', { id: v.id }) || {};
+    shrinking = '';
+    UI.toast(r.ok ? 'Now ' + size(r.after) + ' instead of ' + size(r.before) + '.' : 'Left as it is: ' + (r.reason || 'the conversion stopped') + '.');
+    refresh();
   }
 
   // ---------- the archive: what was saved from one X account, post by post, as a plain feed ----------

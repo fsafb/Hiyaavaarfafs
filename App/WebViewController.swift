@@ -161,6 +161,21 @@ final class WebViewController: UIViewController, WKScriptMessageHandler, WKNavig
         case "purge":
             store.purge(ids)
             reply(id, ["ok": true])
+        case "shrink":                                       // "Make smaller": convert a saved video to HEVC; answers when it is done
+            let video = args["id"] as? String ?? ""
+            guard let entry = store.entry(video), !VideoStore.isPicture(entry.url.lastPathComponent) else {
+                reply(id, ["ok": false, "reason": "this can't be converted"])
+                break
+            }
+            let before = ((try? FileManager.default.attributesOfItem(atPath: entry.url.path))?[.size] as? NSNumber)?.int64Value ?? 0
+            Shrink.run(entry.url, progress: { [weak self] part in self?.send("shrink", ["id": video, "progress": part]) }, done: { [weak self] out, reason in
+                if let out = out, store.swap(video, with: out) {
+                    let after = ((try? FileManager.default.attributesOfItem(atPath: entry.url.path))?[.size] as? NSNumber)?.int64Value ?? 0
+                    self?.reply(id, ["ok": true, "before": before, "after": after])
+                } else {
+                    self?.reply(id, ["ok": false, "reason": reason.isEmpty ? "the new file could not be put in place" : reason])
+                }
+            })
         case "rename":
             store.rename(args["id"] as? String ?? "", to: (args["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
             reply(id, ["ok": true])

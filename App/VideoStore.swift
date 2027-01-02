@@ -118,6 +118,17 @@ final class VideoStore: @unchecked Sendable {
         return (videosDir.appendingPathComponent(v.file), v.name, v.folder)
     }
 
+    /// "Make smaller" puts a newly written file in a video's place: the same entry, name, folder and preview picture, a new size.
+    func swap(_ id: String, with file: URL) -> Bool {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return false }
+        let dest = videosDir.appendingPathComponent(items[i].file)
+        guard (try? FileManager.default.replaceItemAt(dest, withItemAt: file)) != nil else { return false }
+        items[i].size = ((try? FileManager.default.attributesOfItem(atPath: dest.path))?[.size] as? NSNumber)?.int64Value ?? items[i].size
+        saveIndex()
+        NotificationCenter.default.post(name: VideoStore.didChange, object: nil)
+        return true
+    }
+
     func rename(_ id: String, to name: String) {
         guard let i = items.firstIndex(where: { $0.id == id }), !name.isEmpty else { return }
         items[i].name = name

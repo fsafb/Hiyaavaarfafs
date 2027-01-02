@@ -248,6 +248,23 @@ window.SelfTestWeb = async function (SITE) {
       if (got) { await Native.call('trash', { ids: [got.id] }); await Native.call('purge', { ids: [got.id] }); }
     }
 
+    // ---- "Make smaller": a saved video is converted to HEVC and put in its own place ----
+    {
+      const id = 'big1', source = 'web:test:' + id;
+      const end = new Promise(r => { Native.on('download', d => { if (d.id === id && !/loading|paused/.test(d.state)) r(d); }); setTimeout(() => r({ state: 'still running after 40 s' }), 40000); });
+      await Native.call('download', { id, name: 'a big one', source, referer: ref, url: SITE + 'big.mp4' });
+      const d = await end;
+      const was = await until(async () => { const v = (await Native.call('list')).find(x => x.source === source); return v && v.duration > 0 ? v : null; }, 15000);
+      let steps = 0; Native.on('shrink', e => { if (was && e.id === was.id) steps++; });
+      const r = was ? await Native.call('shrink', { id: was.id }) : { ok: false, reason: 'the video was not saved (' + d.state + ')' };
+      const now = was ? (await Native.call('list')).find(x => x.id === was.id) : null;
+      const plays = now ? await new Promise(res => { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.onloadeddata = () => res(v.videoWidth + 'x' + v.videoHeight + ', ' + v.duration.toFixed(2) + ' s'); v.onerror = () => res('does not open'); v.src = now.src + '?again'; setTimeout(() => res('no picture after 8 s'), 8000); }) : '';
+      ok('"Make smaller" converts a saved video: clearly smaller, same length and size of picture, still plays, same entry', !!r.ok && !!now && r.after < r.before * 0.9 && now.size === r.after && now.name === was.name && now.source === source &&
+        Math.abs(now.duration - was.duration) < 0.2 && /^1280x720, 4\.\d/.test(plays),
+        r.ok ? r.before + ' → ' + r.after + ' bytes (' + Math.round(r.after / r.before * 100) + ' %), ' + steps + ' progress reports, opens as ' + plays : 'left as it is: ' + r.reason);
+      if (now) { await Native.call('trash', { ids: [now.id] }); await Native.call('purge', { ids: [now.id] }); }
+    }
+
     // ---- pausing (the test website hands these files out in sips, so there is time to pause) ----
     const hold = async (label, args, d, stop) => {
       const id = 'hold' + (++n), source = 'web:test:' + id, seen = [];

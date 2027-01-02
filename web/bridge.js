@@ -126,6 +126,9 @@
         }, 120);
         return { ok: true };
       }
+      case 'shrink': { const v = fake.find(x => x.id === a.id); if (!v || v.size < 2e6) return { ok: false, reason: 'it is already about as small as it can get' };
+        for (let k = 1; k <= 3; k++) { await new Promise(r => setTimeout(r, 150)); window.__native.event('shrink', { id: a.id, progress: k / 3 }); }
+        const before = v.size; v.size = Math.round(v.size * 0.55); return { ok: true, before, after: v.size }; }
       case 'pageLinks': return { links: window.__pageLinks || [] };
       case 'log': console.log('[log]', a.text); return { ok: true };
       default: return { error: 'unknown command ' + cmd };
