@@ -103,10 +103,10 @@
       const name = await UI.ask(v.kind === 'image' ? 'Rename picture' : 'Rename video', v.name, 'Save');
       if (name && name !== v.name) { await Native.call('rename', { id: v.id, name }); refresh(); }
     });
-    if (v.kind !== 'image') option(list, 'down', 'Make smaller', 'Converts it to HEVC · ' + size(v.size) + ' now', () => { UI.closeSheets(); shrink(v); });
     if (v.kind !== 'image') option(list, 'cut', 'Edit', 'Cut the start and the end' + (window.Premium && !Premium.active() ? ' · Premium' : ''), () => { if (window.Premium) Premium.trim(v); });
     option(list, 'folder', 'Move', v.folder ? 'In "' + v.folder + '"' : '', () => moveSheet([v.id]));
     option(list, 'share', 'Share', '', () => { UI.closeSheets(); Native.call('share', { ids: [v.id] }); });
+    if (v.kind !== 'image') option(list, 'down', 'Make smaller', 'Converts it to HEVC · ' + size(v.size) + ' now', () => { UI.closeSheets(); shrink(v); });
     if (post) option(list, 'link', 'Open post on X', '', () => { UI.closeSheets(); UI.openUrl('https://x.com/i/status/' + post[1]); });
     if (from) option(list, 'link', /\/\/(x|twitter)\.com\/[^/]+\/status\/\d/.test(from[1]) ? 'Open post on X' : 'Open original page', from[1].replace(/^https?:\/\/(www\.)?/, '').split(/[/?#]/)[0], () => { UI.closeSheets(); UI.openUrl(from[1]); });
     const who = aboutOf(v);
